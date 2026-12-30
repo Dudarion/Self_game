@@ -1,13 +1,22 @@
-// npm run test:browser [URL] — изолированные контексты, настоящие PeerJS и WebRTC.
+// npm run test:browser [URL] — изолированные контексты, настоящие WebSocket и WebRTC.
+// TEST_NO_PEER=1 и TEST_NO_MQTT=1 независимо отключают каналы сигнализации.
 const { chromium } = require('playwright-core');
 const http = require('node:http');
 const path = require('node:path');
 const { readFile } = require('node:fs/promises');
 const assert = require('node:assert/strict');
+const { setTimeout: delay } = require('node:timers/promises');
 const root = path.resolve(__dirname, '..');
+const peerHost = '0.peerjs.com';
+const brokers = ['broker.emqx.io', 'broker.hivemq.com'];
+const noPeer = process.env.TEST_NO_PEER === '1';
+const noMQTT = process.env.TEST_NO_MQTT === '1';
+const blocked = [...(noPeer ? [peerHost] : []), ...(noMQTT ? brokers : [])];
+const args = blocked.length ? ['--host-resolver-rules=' + blocked.map(host => 'MAP ' + host + ' ~NOTFOUND').join(',')] : [];
+const signalTimeout = 35000;
 const contentTypes = {
   '.js': 'application/javascript', '.html': 'text/html', '.css': 'text/css',
-  '.woff2': 'font/woff2', '.png': 'image/png', '.svg': 'image/svg+xml',
+  '.woff2': 'font/woff2', '.png': 'image/png', '.webp': 'image/webp', '.svg': 'image/svg+xml',
   '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
 };
 const server = http.createServer(async (req, res) => {
@@ -30,8 +39,8 @@ async function localURL() {
 const action = (page, name) => page.locator('[data-action="' + name + '"]');
 const click = (p, name) => action(p, name).click();
 const visible = (p, selector) => p.locator(selector).first().waitFor({ state: 'visible' });
-async function success(page, selector) {
-  await visible(page, selector + ', [role=alert]');
+async function success(page, selector, timeout) {
+  await page.locator(selector + ', [role=alert]').first().waitFor({ state: 'visible', timeout });
   const alert = page.locator('[role=alert]');
   if (await alert.isVisible()) throw new Error(await alert.innerText());
 }
@@ -41,17 +50,58 @@ async function textIs(page, selector, value) {
 const status = (p, value) => textIs(p, '.remote p', value);
 const score = (p, value) => textIs(p, '.remote strong', String(value));
 
+async function checkWelcome(page, mobile) {
+  await visible(page, '.brand');
+  assert.match(await page.title(), /^Своя игра/);
+  assert.equal((await page.locator('.brand').textContent()).trim(), 'Своя игра');
+  assert.match(await action(page, 'host').textContent(), /Создать сервер/);
+  const image = await page.locator('.art img').evaluate(async img => {
+    await img.decode();
+    return new URL(img.currentSrc).pathname.split('/').pop();
+  });
+  assert.equal(image, mobile ? 'buzzer-small.webp' : 'buzzer.webp');
+  const resources = await page.evaluate(() => performance.getEntriesByType('resource').map(e => new URL(e.name).pathname));
+  assert.equal(resources.filter(u => u.includes('/assets/buzzer')).length, 1, 'Нужна только одна версия иллюстрации');
+  assert.ok(!resources.some(u => u.includes('/vendor/')), 'Библиотеки комнаты не нужны на стартовой странице');
+}
+
+// Смотрим только тип входящего пакета. SDP, код комнаты и названия тем в лог не попадают.
+function packetType(host, payload) {
+  if (host === peerHost) {
+    try { return JSON.parse(payload).type || 'JSON'; } catch { return 'unknown'; }
+  }
+  if (!Buffer.isBuffer(payload)) return 'text';
+  return ({ 2: 'CONNACK', 3: 'PUBLISH', 4: 'PUBACK', 9: 'SUBACK', 13: 'PINGRESP' })[payload[0] >>> 4] || 'binary';
+}
+
+// Проверяем нативный RTCDataChannel без замены браузерного WebRTC.
+async function checkWebRTC(page) {
+  const cdp = await page.context().newCDPSession(page);
+  try {
+    const { result } = await cdp.send('Runtime.evaluate', { expression: 'RTCDataChannel.prototype' });
+    const { objects } = await cdp.send('Runtime.queryObjects', { prototypeObjectId: result.objectId });
+    const open = await cdp.send('Runtime.callFunctionOn', {
+      objectId: objects.objectId,
+      functionDeclaration: 'function() { return this.some(c => c.readyState === "open"); }',
+      returnByValue: true,
+    });
+    assert.equal(open.result.value, true, 'Нет открытого RTCDataChannel у игрока');
+  } finally { await cdp.detach(); }
+}
+
 async function run() {
   const url = process.argv[2] || await localURL();
   const origin = new URL(url).origin;
   const pages = [];
   const errors = [];
   const signals = [];
+  const received = (p, type, since = 0) => signals.slice(since).some(s => s.page === p && s.type === type);
   let browser, otherBrowser;
   try {
-    browser = await chromium.launch({ channel: 'chrome' });
+    console.log('Blocked signalling domains:', blocked.join(', ') || 'none');
+    browser = await chromium.launch({ channel: 'chrome', args });
     if (process.env.TEST_EDGE) {
-      otherBrowser = await chromium.launch({ channel: 'msedge' });
+      otherBrowser = await chromium.launch({ channel: 'msedge', args });
       console.log('Edge', otherBrowser.version());
     }
     console.log('Chrome', browser.version(), origin);
@@ -63,16 +113,20 @@ async function run() {
       });
       await context.route('**/*', route => {
         const target = new URL(route.request().url());
-        return (target.origin === origin || target.hostname === '0.peerjs.com') ? route.continue() : route.abort();
+        const allowed = [peerHost, ...brokers].includes(target.hostname) && !blocked.includes(target.hostname);
+        return (target.origin === origin || allowed) ? route.continue() : route.abort();
       });
       const page = await context.newPage();
       pages.push([label, page]);
       page.setDefaultTimeout(22000);
       page.on('pageerror', e => errors.push([label, e.message]));
       page.on('websocket', ws => {
-        console.log(label, 'WebSocket', new URL(ws.url()).hostname);
+        const { hostname, host } = new URL(ws.url());
+        console.log(label, 'WebSocket', host);
         ws.on('framereceived', ({payload}) => {
-          try { signals.push(JSON.parse(payload).type); } catch {}
+          const type = packetType(hostname, payload);
+          signals.push({ page, host, type });
+          if (blocked.includes(hostname)) errors.push([label, 'Unexpected response from ' + host]);
         });
         ws.on('socketerror', error => console.error(label, 'WebSocket error', error));
       });
@@ -82,6 +136,7 @@ async function run() {
         }
       });
       await page.goto(src, { waitUntil: 'domcontentloaded' });
+      await checkWelcome(page, mobile);
       return page;
     }
     const host = await open('host');
@@ -89,6 +144,7 @@ async function run() {
     await success(host, '.invitation strong');
     const room = (await host.locator('.invitation strong').textContent()).replace(/\D/g,'');
     assert.match(room, /^\d{6}$/);
+    await visible(host, '.qr svg');
     assert.equal(await host.locator('.qr svg').count(), 1);
     assert.equal(await action(host, 'start').isEnabled(), false);
     console.log('Room created, QR rendered.');
@@ -99,6 +155,42 @@ async function run() {
     await host.locator('#file').setInputFiles(path.join(root,'examples','quiz.xlsx'));
     await textIs(host, '#drop.loaded b', 'quiz.xlsx');
     console.log('Demo and file upload passed.');
+    if (noPeer && noMQTT) {
+      await host.locator('.warning').waitFor({ state: 'visible', timeout: signalTimeout });
+      await host.locator('.manual-entry').click();
+      await visible(host, '.manual-qr svg');
+      const link = await host.locator('.manual-url').inputValue();
+      assert.ok(link.startsWith(url + '?room=' + room + '#direct='));
+      const phone = await open('manual', true, link);
+      await phone.fill('#name', 'Таня');
+      await phone.locator('#join button[type=submit]').tap();
+      await visible(phone, '.manual-code');
+      await host.fill('.manual-answer', await phone.inputValue('.manual-code'));
+      await host.locator('.manual-accept').click();
+      await success(phone, '.remote h1');
+      await checkWebRTC(phone);
+      await textIs(host, '.count', '1');
+      await click(host, 'start');
+      await visible(host, '.board');
+      assert.equal(await action(host, 'question').count(), 25);
+      await action(host, 'question').first().click();
+      await status(phone, 'Можно отвечать!');
+      await phone.locator('#buzzer').tap();
+      await textIs(host, '.roster .selected .player-name', 'Таня');
+      await click(host, 'correct');
+      await score(phone, 100);
+      assert.deepEqual(errors, []);
+      assert.equal(signals.length, 0);
+      console.log('PASS: manual WebRTC, XLSX import, buzz and score with all signalling services blocked.');
+      return;
+    }
+
+    // Лобби открывается сразу. Ждём регистрации ведущего до первого подключения.
+    const deadline = Date.now() + signalTimeout;
+    while (!received(host, 'OPEN') && !received(host, 'SUBACK')) {
+      assert.ok(Date.now() < deadline, 'Ведущий не подключился ни к PeerJS, ни к MQTT');
+      await delay(100);
+    }
     async function join(page, name, manual = false) {
       await visible(page, '#name');
       if (manual) {
@@ -108,9 +200,15 @@ async function run() {
       assert.equal(await page.inputValue('#code'), room);
       if (!await page.inputValue('#name')) await page.fill('#name', name);
       assert.equal(await page.inputValue('#name'), name);
+      const start = signals.length;
       await page.locator('#join button[type=submit]').tap();
-      await success(page, '.remote h1');
+      await success(page, '.remote h1', signalTimeout);
       await textIs(page, '.remote h1', name);
+      const peer = received(host, 'OFFER', start) && received(page, 'ANSWER', start);
+      const mqtt = received(host, 'PUBLISH', start) && received(page, 'PUBLISH', start);
+      assert.ok((!noPeer && peer) || (!noMQTT && mqtt), 'Не зафиксирован обмен сигналами с ведущим');
+      await checkWebRTC(page);
+      console.log('WebRTC connected. Signalling:', [peer && 'PeerJS', mqtt && 'MQTT'].filter(Boolean).join(', '));
     }
 
     const first = await open('player-1', true);
@@ -183,8 +281,6 @@ async function run() {
     await textIs(first, '[role=alert]', 'Ведущий закрыл комнату.');
     await textIs(second, '[role=alert]', 'Ведущий закрыл комнату.');
     assert.deepEqual(errors, []);
-    assert.ok(signals.filter(type => type === 'OFFER').length >= 3);
-    assert.ok(signals.filter(type => type === 'ANSWER').length >= 3);
     console.log('PASS: final standings, host shutdown, all page errors checked.');
   } catch (error) {
     for (const [label, page] of pages) {
@@ -192,7 +288,12 @@ async function run() {
     }
     throw error;
   } finally {
-    console.log('WebSocket packet types:', signals.reduce((counts, key) => ({...counts, [key]: (counts[key] ?? 0) + 1}), {}));
+    const counts = {};
+    for (const { host, type } of signals) {
+      const key = host + ' ' + type;
+      counts[key] = (counts[key] || 0) + 1;
+    }
+    console.log('WebSocket packets by domain:', counts);
     if (errors.length) console.log('Page errors', errors);
     await browser?.close();
     await otherBrowser?.close();

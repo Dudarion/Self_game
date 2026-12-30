@@ -1,14 +1,7 @@
-import '../vendor/peerjs.min.js';
-
-// PeerServer передаёт предложения WebRTC. TURN не используется:
-// данные игры передаются непосредственно между браузерами.
-const peerOptions = {
-  secure: true,
-  config: { iceServers: [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] }] },
-};
-const roomId = code => 'quizboom-1-' + code;
-const connectionError = 'Не удалось установить связь. Проверьте интернет, код комнаты и доступ устройств друг к другу по Wi-Fi.';
-const missingRoom = 'Комната не найдена. Проверьте код и убедитесь, что ведущий открыл комнату.';
+const iceServers = [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] }];
+const peerOptions = { secure: true, config: { iceServers } };
+const roomId = code => 'svoya-igra-v2-' + code;
+const connectionError = 'Не удалось подключиться. Проверьте код и общую сеть Wi-Fi. Если код верный, попросите ведущего нажать «Подключить вручную».';
 const pulse = 4000;
 
 export function makeId() {
@@ -29,10 +22,11 @@ function send(link, packet) {
 
 export function createServer(game, events) {
   const links = new Map();
-  let peer, code, retry, timeout;
+  let peer, retry, warning;
   let closed = false;
-  let ready = false;
-  let collisions = 0;
+  let peerOnline = false;
+  let backupOnline = false;
+  let registration;
 
   function accept(link) {
     let id;
@@ -92,62 +86,114 @@ export function createServer(game, events) {
     send(links.get(id), { type: 'state', ...game.stateFor(id) });
   }
 
-  function register() {
-    code = String(100000 + crypto.getRandomValues(new Uint32Array(1))[0] % 900000);
-    const candidate = new window.Peer(roomId(code), peerOptions);
-    peer = candidate;
-    candidate.on('connection', accept);
-    candidate.on('open', () => {
-      if (closed || candidate !== peer) return;
-      clearTimeout(timeout);
-      clearTimeout(retry);
-      ready = true;
-      events.ready(code);
-    });
-    candidate.on('error', err => {
-      if (closed || candidate !== peer || ready) return;
-      if (err.type === 'unavailable-id' && collisions++ < 4) {
-        candidate.destroy();
-        register();
-      } else events.error(connectionError);
-    });
-    candidate.on('disconnected', () => {
-      if (closed || !ready || peer !== candidate) return;
-      events.offline();
-      clearTimeout(retry);
-      retry = setTimeout(() => {
-        if (!closed && candidate.disconnected && !candidate.destroyed) candidate.reconnect();
-      }, 3000);
-    });
+  function status() {
+    if (closed) return;
+    if (peerOnline || backupOnline) {
+      clearTimeout(warning);
+      warning = null;
+      events.offline(false);
+    } else if (!warning) {
+      warning = setTimeout(() => events.offline(true), 7000);
+    }
   }
-  timeout = setTimeout(() => events.error(connectionError), 15000);
+
+  // Открываем лобби локально. Оба способа поиска запускаются независимо,
+  // поэтому у ведущего и у телефона могут быть разные сетевые ограничения.
+  function register() {
+    const code = String(100000 + crypto.getRandomValues(new Uint32Array(1))[0] % 900000);
+    registration?.abort();
+    registration = new AbortController();
+    const { signal } = registration;
+    backupOnline = peerOnline = false;
+    events.ready(code);
+    status();
+
+    import('./rendezvous.js').then(({ watchRoom }) =>
+      watchRoom(signal, code, iceServers, accept, online => {
+        if (signal.aborted) return;
+        backupOnline = online;
+        status();
+      })
+    ).catch(status);
+
+    async function listen() {
+      if (signal.aborted) return;
+      const lost = () => {
+        if (signal.aborted) return;
+        peerOnline = false;
+        status();
+        clearTimeout(retry);
+        retry = setTimeout(() => {
+          if (peer?.disconnected && !peer.destroyed) peer.reconnect();
+          else if (!peer || peer.destroyed) listen();
+        }, 12000);
+      };
+      try {
+        await import('../vendor/peerjs.min.js');
+        if (signal.aborted) return;
+        const candidate = new window.Peer(roomId(code), peerOptions);
+        peer = candidate;
+        candidate.on('connection', accept);
+        candidate.on('open', () => {
+          if (signal.aborted || peer !== candidate) return;
+          clearTimeout(retry);
+          peerOnline = true;
+          status();
+        });
+        candidate.on('disconnected', lost);
+        candidate.on('error', error => {
+          if (signal.aborted || peer !== candidate || peerOnline) return;
+          if (error.type === 'unavailable-id' && !game.players.size && game.phase === 'lobby') {
+            clearTimeout(retry);
+            register();
+            candidate.destroy();
+          } else lost();
+        });
+      } catch { lost(); }
+    }
+    listen();
+  }
   register();
 
   return {
+    accept,
     sync() { for (const id of links.keys()) sendState(id); },
     close() {
       closed = true;
       clearTimeout(retry);
-      clearTimeout(timeout);
+      clearTimeout(warning);
+      registration.abort();
       for (const link of links.values()) send(link, { type: 'end' });
-      setTimeout(() => peer.destroy(), 150);
+      setTimeout(() => {
+        for (const link of links.values()) link.close();
+        peer?.destroy();
+      }, 200);
     },
   };
 }
 
-export function joinServer({ code, id, name }, events) {
-  let peer, link, watchdog, retry;
+export function joinServer({ code, id, name, manualLink }, events) {
+  let link, peer, watchdog, retry, attempt;
   let closed = false;
   let joined = false;
   let lastSeen;
 
+  function stop() {
+    attempt?.abort();
+    const previous = link;
+    link = null;
+    previous?.close();
+    peer?.destroy();
+    peer = null;
+    clearTimeout(retry);
+    clearInterval(watchdog);
+  }
+
   function close() {
     if (closed) return;
     closed = true;
-    clearTimeout(retry);
-    clearInterval(watchdog);
     send(link, { type: 'leave' });
-    peer?.destroy();
+    stop();
   }
 
   function fail(message) {
@@ -155,13 +201,10 @@ export function joinServer({ code, id, name }, events) {
     events.error(message);
   }
 
-  function reconnect(message = connectionError) {
-    if (closed || !peer) return;
-    if (!joined) return fail(message);
-    const previous = peer;
-    peer = link = null;
-    clearInterval(watchdog);
-    previous.destroy();
+  function reconnect() {
+    if (closed || (attempt.signal.aborted && !link)) return;
+    if (!joined || manualLink) return fail(connectionError);
+    stop();
     events.offline();
     retry = setTimeout(connect, 2000);
   }
@@ -171,19 +214,22 @@ export function joinServer({ code, id, name }, events) {
   }
 
   function connect() {
-    const current = new window.Peer('remote-' + makeId(), peerOptions);
-    peer = current;
+    attempt = new AbortController();
+    const { signal } = attempt;
     lastSeen = Date.now();
     watchdog = setInterval(check, 1000);
-    current.on('error', err => {
-      if (current === peer && !link?.open) reconnect(err.type === 'peer-unavailable' ? missingRoom : connectionError);
-    });
-    current.on('connection', other => other.close());
-    current.on('open', () => {
-      if (closed || current !== peer) return;
-      const channel = current.connect(roomId(code), { reliable: true, serialization: 'json' });
+
+    // Первая открывшаяся линия выигрывает. Только после этого отправляем
+    // имя и идентификатор. Вторая попытка не может вытеснить первую.
+    function attach(channel, viaPeer = false) {
+      if (signal.aborted || closed) return channel.close();
       link = channel;
-      channel.on('open', () => send(channel, { type: 'join', id, name }));
+      attempt.abort();
+      if (!viaPeer) {
+        peer?.destroy();
+        peer = null;
+      }
+      lastSeen = Date.now();
       channel.on('data', packet => {
         if (closed || channel !== link || !packet) return;
         lastSeen = Date.now();
@@ -200,7 +246,35 @@ export function joinServer({ code, id, name }, events) {
       const lost = () => { if (channel === link) reconnect(); };
       channel.on('close', lost);
       channel.on('error', lost);
-    });
+      if (!send(channel, { type: 'join', id, name })) reconnect();
+    }
+    if (manualLink) return attach(manualLink);
+
+    let started = false;
+    function backup() {
+      if (signal.aborted || started) return;
+      started = true;
+      import('./rendezvous.js').then(({ dialRoom }) => {
+        if (!signal.aborted) return dialRoom(signal, code, iceServers, attach);
+      }).catch(() => { /* Основной канал может ещё открыться. */ });
+    }
+    const timer = setTimeout(backup, 2200);
+    signal.addEventListener('abort', () => clearTimeout(timer), { once: true });
+    import('../vendor/peerjs.min.js').then(() => {
+      if (signal.aborted) return;
+      const current = new window.Peer('remote-' + makeId(), peerOptions);
+      peer = current;
+      current.on('error', backup);
+      current.on('connection', other => other.close());
+      current.on('open', () => {
+        if (signal.aborted) return;
+        const channel = current.connect(roomId(code), { reliable: true, serialization: 'json' });
+        if (!channel) return backup();
+        channel.on('open', () => attach(channel, true));
+        channel.on('error', backup);
+        channel.on('close', backup);
+      });
+    }).catch(backup);
   }
 
   connect();

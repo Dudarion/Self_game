@@ -1,0 +1,89 @@
+/** Канал WebRTC с тем же интерфейсом для игровой логики, что и у PeerJS. */
+function directLink(pc, channel) {
+  const handlers = {};
+  let closed = false;
+  function close() {
+    if (closed) return;
+    closed = true;
+    channel.close();
+    pc.close();
+    handlers.close?.();
+  }
+  channel.onclose = channel.onerror = close;
+  pc.onconnectionstatechange = () => {
+    if (['failed', 'closed'].includes(pc.connectionState)) close();
+  };
+  channel.onmessage = ({ data }) => {
+    if (typeof data !== 'string' || data.length > 4096) return;
+    let message;
+    try { message = JSON.parse(data); } catch { return; }
+    handlers.data?.(message);
+  };
+  return {
+    get open() { return channel.readyState === 'open'; },
+    on(type, listener) { handlers[type] = listener; },
+    send(message) { channel.send(JSON.stringify(message)); },
+    close,
+  };
+}
+
+// Собираем адреса в одно описание, чтобы для соединения хватило двух сообщений.
+async function describe(remote, onChannel, lifetime, iceServers) {
+  const pc = new RTCPeerConnection({ iceServers });
+  const close = () => {
+    clearTimeout(deadline);
+    pc.close();
+  };
+  const deadline = setTimeout(close, lifetime);
+  let attached = false;
+  function attach(channel) {
+    if (attached || channel.label !== 'game') return channel.close();
+    attached = true;
+    const link = directLink(pc, channel);
+    function open() {
+      channel.onopen = null;
+      clearTimeout(deadline);
+      onChannel(link);
+    }
+    if (link.open) open();
+    else channel.onopen = open;
+  }
+  try {
+    if (remote) {
+      pc.ondatachannel = event => attach(event.channel);
+      await pc.setRemoteDescription({ type: 'offer', sdp: remote });
+    } else {
+      attach(pc.createDataChannel('game'));
+    }
+    await pc.setLocalDescription(remote ? await pc.createAnswer() : await pc.createOffer());
+    if (pc.iceGatheringState !== 'complete') {
+      await new Promise(resolve => {
+        const timeout = setTimeout(resolve, 1800);
+        pc.onicegatheringstatechange = () => {
+          if (pc.iceGatheringState === 'complete') {
+            clearTimeout(timeout);
+            resolve();
+          }
+        };
+      });
+    }
+    pc.onicegatheringstatechange = null;
+    return {
+      sdp: pc.localDescription.sdp,
+      accept(sdp) { return pc.setRemoteDescription({ type: 'answer', sdp }); },
+      close,
+    };
+  } catch (error) {
+    close();
+    throw error;
+  }
+}
+
+export function makeOffer(onChannel, lifetime = 22000, iceServers = []) {
+  return describe(null, onChannel, lifetime, iceServers);
+}
+
+export function makeAnswer(sdp, onChannel, lifetime = 22000, iceServers = []) {
+  if (!sdp) throw new Error('Пустое приглашение');
+  return describe(sdp, onChannel, lifetime, iceServers);
+}

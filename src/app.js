@@ -1,8 +1,7 @@
 import { Game, cleanName } from './game.js';
-import { createServer, joinServer, makeId } from './network.js';
-import { readQuiz } from './quiz.js';
+import { createServer, joinServer, makeId } from './network.js?v=2';
 import { sound } from './sound.js';
-import * as view from './views.js';
+import * as view from './views.js?v=2';
 
 const root = document.querySelector('#app');
 const dialog = document.querySelector('#dialog');
@@ -109,20 +108,30 @@ function host() {
   render();
   server = createServer(game, {
     ready(code) {
-      if (!lobby) lobby = { code };
+      if (!lobby) lobby = {};
+      lobby.code = code;
+      lobby.qr = '';
+      view.makeQR(code).then(qr => {
+        if (lobby?.code !== code) return;
+        lobby.qr = qr;
+        for (const element of document.querySelectorAll('.invitation .qr')) element.innerHTML = qr;
+      }).catch(() => notify('QR-код недоступен. Назовите игрокам код комнаты.'));
       lobby.offline = false;
       form.progress = '';
       render();
       stayAwake();
     },
-    offline() { lobby.offline = true; render(); },
-    error: leave,
+    offline(value) {
+      if (lobby.offline === value) return;
+      lobby.offline = value;
+      render();
+    },
     update: render,
     buzz() { advance('buzz'); },
   });
 }
 
-function join() {
+async function join() {
   form.name = cleanName(form.name);
   if (!form.name || !/^\d{6}$/.test(form.code)) {
     form.error = 'Введите имя и шестизначный код комнаты.';
@@ -131,10 +140,23 @@ function join() {
   }
   form.error = '';
   form.progress = 'join';
+  render();
+  if (location.hash.startsWith('#direct=') && room === form.code) {
+    try {
+      const { showManualPlayer } = await import('./manual.js');
+      if (form.progress === 'join') {
+        showManualPlayer(dialog, location.hash.slice('#direct='.length), connectPlayer, () => leave());
+      }
+    } catch { leave('Не удалось загрузить прямое подключение. Обновите страницу.'); }
+    return;
+  }
+  connectPlayer();
+}
+
+function connectPlayer(manualLink) {
   const key = 'player-' + form.code + '-' + form.name.toLowerCase();
   const id = stored(key) || makeId();
-  render();
-  client = joinServer({ code: form.code, id, name: form.name }, {
+  client = joinServer({ code: form.code, id, name: form.name, manualLink }, {
     state(packet) {
       if (!player) {
         stored(key, id);
@@ -159,6 +181,7 @@ async function upload(file) {
   lobby.fileError = '';
   render();
   try {
+    const { readQuiz } = await import('./quiz.js');
     if (!file) {
       const response = await fetch('examples/quiz.xlsx');
       if (!response.ok) throw new Error('Не удалось загрузить пример. Выберите файл с компьютера.');
@@ -225,7 +248,13 @@ const actions = {
       else await document.documentElement.requestFullscreen();
     } catch { notify('Браузер не разрешил полноэкранный режим.'); }
   },
-  invite: () => show(view.closeButton + view.invitation(lobby.code)),
+  invite: () => show(view.closeButton + view.invitation(lobby)),
+  async manual() {
+    try {
+      const { showManualHost } = await import('./manual.js');
+      if (server) showManualHost(dialog, lobby.code, server.accept);
+    } catch { notify('Не удалось загрузить прямое подключение. Обновите страницу.'); }
+  },
   async copy() {
     const url = view.inviteURL(lobby.code);
     try {

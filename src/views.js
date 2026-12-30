@@ -1,4 +1,3 @@
-import qrcode from '../vendor/qrcode.js';
 import { icon } from './icons.js';
 
 export function esc(text) {
@@ -6,7 +5,7 @@ export function esc(text) {
     .replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&#39;');
 }
 
-const brand = `<div class="brand"><img src="assets/bolt.svg" alt="" width="40" height="40">Квиз<span>Бум</span></div>`;
+const brand = `<div class="brand"><img src="assets/bolt.svg" alt="" width="40" height="40"><span>Своя <em>игра</em></span></div>`;
 export const closeButton = `<button type="button" class="icon close" data-action="dismiss" aria-label="Закрыть">${icon('close')}</button>`;
 
 function header(muted, controls = '', game = false) {
@@ -26,7 +25,10 @@ export function home({ muted, name, code, progress, error }) {
   return `${header(muted)}
     <main class="welcome">
       <section class="intro">
-        <div class="art"><img src="assets/buzzer.png" width="1536" height="1024" alt=""></div>
+        <picture class="art">
+          <source media="(max-width: 760px)" srcset="assets/buzzer-small.webp">
+          <img src="assets/buzzer.webp" width="960" height="640" fetchpriority="high" alt="">
+        </picture>
         <h1>Жми <em>первым!</em></h1>
         <p>Викторина для компании.<br>Один экран, а телефоны — ваши кнопки.</p>
       </section>
@@ -60,16 +62,22 @@ export function inviteURL(code) {
   return location.origin + location.pathname + '?room=' + code;
 }
 
-export function invitation(code) {
+export async function makeQR(code) {
+  const { default: qrcode } = await import('../vendor/qrcode.js');
   const qr = qrcode(0, 'M');
   qr.addData(inviteURL(code));
   qr.make();
+  return qr.createSvgTag({ scalable: true, margin: 8 });
+}
+
+export function invitation({ code, qr }) {
   return `<div class="invitation">
-    <div class="qr" aria-label="QR-код комнаты">${qr.createSvgTag({ scalable: true, margin: 8 })}</div>
+    <div class="qr" aria-label="QR-код комнаты">${qr || ''}</div>
     <div>
       <p>Код комнаты</p>
       <strong>${code.slice(0, 3)} ${code.slice(3)}</strong>
       <button data-action="copy" class="link">${icon('copy', 17)}Копировать ссылку</button>
+      <button data-action="manual" class="link manual-entry">Подключить вручную</button>
     </div>
   </div>`;
 }
@@ -89,13 +97,13 @@ function roster(game, ranking) {
 }
 
 function lobby(game, state) {
-  const { code, fileName, fileError, loading } = state;
+  const { fileName, fileError, loading } = state;
   return `<main class="lobby">
     <div class="lobby-title"><h1>Игровая комната</h1>
       <button class="subtle" data-action="exit">${icon('leave', 18)}Закрыть комнату</button>
     </div>
     <section class="panel setup">
-      ${invitation(code)}
+      ${invitation(state)}
       <hr>
       <h2>Вопросы</h2>
       <button id="drop" class="${game.total && !loading ? 'loaded' : ''}" data-action="file" ${loading ? 'disabled' : ''}>
@@ -180,7 +188,7 @@ export function host(game, state) {
     <div class="stage">${game.phase === 'board' ? board(game) : question(game)}</div>
     <aside class="panel scores"><h2>${icon('cup')}Счёт</h2>${roster(game, true)}</aside>
   </main>`;
-  const warning = state.offline ? '<div class="warning">Связь с PeerJS прервана. Новые игроки пока не могут подключиться. Восстанавливаем…</div>' : '';
+  const warning = state.offline ? '<div class="warning" role="status">Сервисы поиска комнаты недоступны. <button data-action="manual">Подключить игрока вручную</button></div>' : '';
   return header(state.muted, controls, playing) + warning + body;
 }
 

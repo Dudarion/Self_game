@@ -1,0 +1,46 @@
+.manual-form [hidden] { display: none }
+.manual-form p { font-size: 15px }
+.manual-form input, .manual-code {
+  display: block;
+  width: 100%;
+  margin-top: 6px;
+  padding: 10px 12px;
+  background: #111125;
+  color: inherit;
+  border: 1px solid #494669;
+  border-radius: 12px;
+  font: inherit;
+}
+.manual-qr svg {
+  width: min(100%, 360px, 42vh);
+  margin: 12px auto;
+  border-radius: 10px;
+  shape-rendering: crispEdges;
+}
+.manual-links {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 8px 0 16px;
+}
+.manual-form .manual-url, .manual-code {
+  font: 14px/1.5 monospace;
+  color: var(--muted);
+}
+.manual-code { margin: 18px 0; resize: vertical }
+.manual-body .btn { width: 100% }
+.manual-status:not(:empty) { color: var(--gold); margin-top: 16px }
+@media (min-width: 860px) {
+  dialog:has(.manual-qr) { width: min(94vw, 840px) }
+  .manual-body:has(.manual-qr):not([hidden]) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 12px 26px;
+    align-content: center;
+  }
+  .manual-body:has(.manual-qr) p { grid-column: 1 / -1 }
+  .manual-qr { grid-area: 2 / 1 / 5; align-self: center }
+  .manual-body .manual-url { align-self: end; margin: 0 }
+  .manual-links { align-self: start; margin: 0 }
+}

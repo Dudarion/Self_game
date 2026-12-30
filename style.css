@@ -74,7 +74,7 @@ hr { width: 100%; margin: 24px auto; border: 0; border-top: 1px solid var(--line
   transform: skew(-6deg);
 }
 .brand img { margin-right: 6px }
-.brand span { color: var(--gold) }
+.brand span { white-space: nowrap }
 nav { gap: 18px }
 .icon, .help, .subtle {
   justify-content: center;
@@ -173,7 +173,7 @@ dialog input { width: 100%; background: #151425; padding: 8px }
   padding: 24px 0;
 }
 .intro { text-align: center; position: relative; padding-bottom: 18px }
-.art { position: relative; margin: -3% 0 1.5%; pointer-events: none }
+.art { display: block; position: relative; margin: -3% 0 1.5%; pointer-events: none }
 .art::before, .art::after {
   content: "";
   position: absolute;
@@ -271,7 +271,10 @@ footer svg { color: #b39afb }
 .lobby-title { grid-column: 1 / -1; justify-content: space-between; gap: 14px }
 .setup, .guests { padding: 30px }
 .invitation { justify-content: center; gap: 28px }
-.qr { width: 39%; max-width: 166px; padding: 7px; background: white; border-radius: 16px }
+.qr { width: 39%; max-width: 166px; aspect-ratio: 1; padding: 7px; background: white; border-radius: 16px }
+.qr:empty { background: #ffffff10 }
+.warning button { color: white; text-decoration: underline }
+.manual-entry { margin-top: 10px; font-size: 13px; color: var(--muted) }
 .qr svg { width: 100% }
 .invitation strong { display: block; font: 750 clamp(22px, 2.65vw, 38px)/1.4 var(--display); color: var(--gold); margin: 5px 0 13px }
 #drop {
@@ -585,7 +588,7 @@ footer svg { color: #b39afb }
 }
 @media (max-width: 760px) {
   .top { min-height: 68px }
-  .brand { font-size: 19px }
+  .brand { font-size: min(5vw, 19px) }
   .brand img { width: 31px; height: 34px; margin-right: 3px }
   nav { gap: 8px }
   .icon { width: 39px; height: 39px; border-radius: 12px }
@@ -629,7 +632,7 @@ footer svg { color: #b39afb }
 }
 @media (max-width: 360px), (max-height: 630px) and (max-width: 760px) {
   .intro, .help svg { display: none }
-  .brand { font-size: 17px }
+  .brand { font-size: min(5vw, 17px) }
   .help { padding: 5px 0 }
   .join { padding-inline: 16px }
   .btn { font-size: 13px }

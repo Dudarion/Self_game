@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0e0d20">
+  <meta name="description" content="КвизБум — викторина для компании. Откройте табло на компьютере и отвечайте с телефонов по Wi-Fi.">
+  <title>КвизБум — викторина для компании</title>
+  <link rel="icon" href="assets/bolt.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+  <link rel="preload" href="assets/unbounded-cyrillic.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="assets/buzzer.png" as="image">
+  <script type="module" src="src/app.js"></script>
+</head>
+<body>
+  <div id="app"><noscript>Включите JavaScript в браузере, чтобы открыть КвизБум.</noscript></div>
+  <input id="file" type="file" accept=".xlsx" hidden>
+  <dialog id="dialog"></dialog>
+  <div id="toast" role="status" hidden></div>
+</body>
+</html>

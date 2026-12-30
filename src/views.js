@@ -1,0 +1,204 @@
+import qrcode from '../vendor/qrcode.js';
+import { icon } from './icons.js';
+
+export function esc(text) {
+  return String(text).replaceAll('&', '&amp;').replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&#39;');
+}
+
+const brand = `<div class="brand"><img src="assets/bolt.svg" alt="" width="40" height="40">Квиз<span>Бум</span></div>`;
+export const closeButton = `<button type="button" class="icon close" data-action="dismiss" aria-label="Закрыть">${icon('close')}</button>`;
+
+function header(muted, controls = '', game = false) {
+  const full = document.fullscreenElement;
+  return `<header class="top">${brand}
+    <nav>
+      ${controls}
+      ${game ? '' : `<button class="help" data-action="help">${icon('help', 20)}Как играть</button>`}
+      <button class="icon" data-action="mute" aria-label="${muted ? 'Включить' : 'Выключить'} звук">${icon(muted ? 'mute' : 'sound')}</button>
+      ${game && document.fullscreenEnabled ? `<button class="icon" data-action="expand" aria-label="${full ? 'Выйти из полноэкранного режима' : 'На весь экран'}">${icon(full ? 'shrink' : 'expand')}</button>` : ''}
+    </nav>
+  </header>`;
+}
+
+export function home({ muted, name, code, progress, error }) {
+  const busy = progress ? 'disabled' : '';
+  return `${header(muted)}
+    <main class="welcome">
+      <section class="intro">
+        <div class="art"><img src="assets/buzzer.png" width="1536" height="1024" alt=""></div>
+        <h1>Жми <em>первым!</em></h1>
+        <p>Викторина для компании.<br>Один экран, а телефоны — ваши кнопки.</p>
+      </section>
+      <form class="panel join" id="join">
+        <h2>Войти в игру</h2>
+        <label for="name">Ваше имя</label>
+        <div class="field">${icon('user')}<input id="name" name="name" placeholder="Например, Саша" value="${esc(name)}" required maxlength="20" autocomplete="nickname" ${busy}></div>
+        <label for="code">Код комнаты</label>
+        <div class="field">${icon('hash')}<input id="code" name="code" placeholder="6 цифр" inputmode="numeric" pattern="[0-9]{6}" title="Введите 6 цифр с экрана ведущего" maxlength="6" required value="${esc(code)}" autocomplete="off" ${busy}></div>
+        ${error ? `<div class="error" role="alert">${esc(error)}</div>` : ''}
+        <button class="btn primary" type="submit" ${busy}>${progress === 'join' ? 'Подключаемся…' : 'Подключиться' + icon('arrow')}</button>
+        <div class="or">или</div>
+        <button class="btn secondary" type="button" data-action="host" ${busy}>${icon('screen')}${progress === 'host' ? 'Создаём комнату…' : 'Создать сервер'}</button>
+        ${progress ? '<button class="cancel link" type="button" data-action="cancel">Отменить</button>' : ''}
+      </form>
+    </main>
+    <footer>${icon('wifi', 20)}Подключитесь к одной сети Wi-Fi</footer>`;
+}
+
+export const help = `${closeButton}<h2>Как играть</h2>
+  <ol class="steps">
+    <li><b>Соберитесь у одного экрана</b>Подключите компьютер и телефоны к общей сети Wi-Fi с интернетом.</li>
+    <li><b>Ведущий создаёт сервер</b>Загрузите файл XLSX или откройте пример. Оставьте вкладку открытой до конца игры.</li>
+    <li><b>Игроки подключаются</b>Сканируйте QR-код или введите код комнаты и своё имя. Нажмите «Подключиться».</li>
+    <li><b>Кто быстрее?</b>Ведущий открывает вопрос. Жмите «Ответить» на телефоне. Кто первым успел, отвечает вслух.</li>
+    <li><b>Счёт решает</b>За верный ответ прибавляется стоимость вопроса. За ошибку она вычитается, а остальные могут попробовать ещё раз. Побеждает игрок с наибольшим счётом.</li>
+  </ol>
+  <a class="link" href="examples/quiz.xlsx" download>${icon('download', 18)}Скачать пример XLSX</a>`;
+
+export function inviteURL(code) {
+  return location.origin + location.pathname + '?room=' + code;
+}
+
+export function invitation(code) {
+  const qr = qrcode(0, 'M');
+  qr.addData(inviteURL(code));
+  qr.make();
+  return `<div class="invitation">
+    <div class="qr" aria-label="QR-код комнаты">${qr.createSvgTag({ scalable: true, margin: 8 })}</div>
+    <div>
+      <p>Код комнаты</p>
+      <strong>${code.slice(0, 3)} ${code.slice(3)}</strong>
+      <button data-action="copy" class="link">${icon('copy', 17)}Копировать ссылку</button>
+    </div>
+  </div>`;
+}
+
+function roster(game, ranking) {
+  const players = Array.from(game.players.values());
+  if (!players.length) return `<div class="empty">${icon('people', 48)}<b>Ждём игроков</b>
+    <p>Покажите друзьям QR-код<br>или назовите код комнаты</p></div>`;
+  const colors = new Map(players.map((p, i) => [p, i % 6]));
+  if (ranking) players.sort((a, b) => b.score - a.score);
+  return `<ul class="roster">${players.map(p => `
+    <li class="${game.responder === p ? 'selected' : ''} ${p.online ? '' : 'away'}">
+      <span class="avatar c${colors.get(p)}">${esc(Array.from(p.name)[0].toUpperCase())}</span>
+      <span class="player-name">${esc(p.name)}${p.online ? '' : '<small>Нет связи</small>'}</span>
+      ${ranking ? `<strong>${p.score}</strong>` : '<span class="dot"></span>'}
+    </li>`).join('')}</ul>`;
+}
+
+function lobby(game, state) {
+  const { code, fileName, fileError, loading } = state;
+  return `<main class="lobby">
+    <div class="lobby-title"><h1>Игровая комната</h1>
+      <button class="subtle" data-action="exit">${icon('leave', 18)}Закрыть комнату</button>
+    </div>
+    <section class="panel setup">
+      ${invitation(code)}
+      <hr>
+      <h2>Вопросы</h2>
+      <button id="drop" class="${game.total && !loading ? 'loaded' : ''}" data-action="file" ${loading ? 'disabled' : ''}>
+        ${icon(game.total && !loading ? 'check' : 'upload', 28)}
+        <b>${loading ? 'Читаем таблицу…' : game.total ? esc(fileName) : 'Загрузить файл XLSX'}</b>
+        <small>${game.total && !loading ? `Категорий — ${game.categories.length} · Вопросов — ${game.total} · Заменить` : 'Выберите файл или перетащите его сюда'}</small>
+      </button>
+      ${fileError ? `<p class="error" role="alert">${esc(fileError)}</p>` : ''}
+      <div class="examples"><a class="link" href="examples/quiz.xlsx" download>${icon('download', 18)}Скачать пример</a>
+      <button class="link" data-action="example" ${loading ? 'disabled' : ''}>Играть с примером</button></div>
+    </section>
+    <section class="panel guests">
+      <h2>${icon('people', 25)} Игроки <span class="count">${game.online.length}</span></h2>
+      ${roster(game, false)}
+      <button class="btn primary" data-action="start" ${game.total && !loading ? '' : 'disabled'}>${icon('play', 20)}Запустить игру</button>
+    </section>
+  </main>`;
+}
+
+function board(game) {
+  const count = Math.max(...game.categories.map(row => row.questions.length));
+  return `<div class="board" style="--rows:${game.categories.length};--cols:${count}">
+    ${game.categories.map((row, i) => `
+      <div class="category"><span>${esc(row.name)}</span></div>
+      ${Array.from({ length: count }, (_, j) => {
+        const q = row.questions[j];
+        if (!q || game.used.has(q)) return '<div class="used"></div>';
+        return `<button data-action="question" data-row="${i}" data-col="${j}" aria-label="${esc(row.name)}, ${q.points}"><span>${q.points}</span></button>`;
+      }).join('')}`).join('')}
+  </div>`;
+}
+
+function question(game) {
+  const { text, points, category, answer } = game.current;
+  const { responder, phase } = game;
+  const last = game.used.size === game.total;
+  let actions = '';
+  if (phase === 'open') {
+    actions = `<div class="waiting"><i class="dot"></i>${game.online.some(p => game.canBuzz(p.id)) ? 'Ждём ответа' : 'Нет активных игроков'}</div>
+      <button class="subtle" data-action="reveal">${answer ? 'Показать ответ' : 'Завершить вопрос'} ${icon('arrow', 18)}</button>`;
+  }
+  if (phase === 'judge') {
+    actions = `<div class="responding"><small>Отвечает</small>${esc(responder.name)}</div>
+      <div class="verdict">
+        <button class="correct" data-action="correct" aria-label="Верно, плюс ${points}">${icon('check', 35)} +${points}</button>
+        <button class="wrong" data-action="wrong" aria-label="Неверно, минус ${points}">${icon('close', 35)} −${points}</button>
+      </div>`;
+  }
+  if (phase === 'reveal') {
+    actions = `<strong class="result">${responder ? esc(responder.name) + ' +' + points : 'Вопрос закрыт'}</strong>
+      <button class="btn primary" data-action="next">${last ? 'К итогам' : 'К табло'} ${icon('arrow')}</button>`;
+  }
+  return `<section class="question ${phase}">
+    <div class="question-label">${esc(category)} <span>${points}</span></div>
+    <div class="prompt"><p>${esc(text)}</p>${phase === 'reveal' && answer ? `<p class="answer">${esc(answer)}</p>` : ''}</div>
+    <div class="actions">${actions}</div>
+  </section>`;
+}
+
+function final(game) {
+  const players = Array.from(game.players.values());
+  const high = Math.max(...players.map(p => p.score));
+  const winners = players.filter(p => p.score === high);
+  return `<main class="panel final">
+    ${icon('cup', 70)}<h1>${!players.length ? 'Игра завершена' : winners.length === 1 ? 'Победитель' : 'Ничья!'}</h1>
+    <h2>${winners.map(p => esc(p.name)).join(', ')}</h2>
+    ${roster(game, true)}
+    <button class="btn primary" data-action="again">Новая игра ${icon('arrow')}</button>
+    <button class="link" data-action="exit">Закрыть комнату</button>
+  </main>`;
+}
+
+export function host(game, state) {
+  const playing = !['lobby', 'final'].includes(game.phase);
+  const controls = playing ? `
+    <button class="subtle" data-action="invite">${icon('people', 19)}${state.code}</button>
+    <button class="subtle" data-action="finish">Завершить</button>` : '';
+  let body;
+  if (game.phase === 'lobby') body = lobby(game, state);
+  else if (game.phase === 'final') body = final(game);
+  else body = `<main class="arena">
+    <div class="stage">${game.phase === 'board' ? board(game) : question(game)}</div>
+    <aside class="panel scores"><h2>${icon('cup')}Счёт</h2>${roster(game, true)}</aside>
+  </main>`;
+  const warning = state.offline ? '<div class="warning">Связь с PeerJS прервана. Новые игроки пока не могут подключиться. Восстанавливаем…</div>' : '';
+  return header(state.muted, controls, playing) + warning + body;
+}
+
+export function remote(player, offline) {
+  const status = {
+    lobby: 'Ждём начала игры',
+    opening: 'Открываем вопрос…',
+    board: 'Ведущий выбирает вопрос',
+    open: player.enabled ? 'Можно отвечать!' : 'Ждём следующего вопроса',
+    judge: player.selected ? 'Вы отвечаете!' : 'Отвечает другой игрок',
+    reveal: player.selected ? 'Верно!' : 'Вопрос закрыт',
+    final: 'Игра завершена',
+  };
+  return `<main class="remote">
+    <button class="icon exit" data-action="exit" aria-label="Выйти из комнаты">${icon('leave')}</button>
+    <h1>${esc(player.name)}</h1>
+    <strong>${esc(player.score)}</strong><span>Ваш счёт</span>
+    <button id="buzzer" data-action="buzz" ${player.enabled && !offline ? '' : 'disabled'}>Ответить</button>
+    <p role="status">${offline ? 'Восстанавливаем связь…' : esc(status[player.phase])}</p>
+  </main>`;
+}

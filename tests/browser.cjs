@@ -51,6 +51,11 @@ async function textIs(page, selector, value) {
 const status = (p, value) => textIs(p, '.remote p', value);
 const score = (p, value) => textIs(p, '.remote strong', String(value));
 
+async function checkActions(host, expected) {
+  const buttons = host.locator('.question .actions button');
+  assert.deepEqual(await buttons.evaluateAll(list => list.map(b => b.dataset.action)), expected);
+}
+
 async function checkReaction(host, image) {
   const picture = host.locator('.reaction img');
   await picture.waitFor({ state: 'visible', timeout: 2000 });
@@ -300,13 +305,16 @@ async function run() {
     await action(host, 'question').first().click();
     await status(first, 'Открываем вопрос…');
     assert.equal(await first.isDisabled('#buzzer'), true);
+    await checkActions(host, ['noAnswer']);
     await Promise.all([first, second].map(p => status(p, 'Можно отвечать!')));
+    await checkActions(host, ['noAnswer']);
     await Promise.all([first, second].map(p => checkNetworkStatus(p, true)));
     const question = await host.locator('.prompt p').textContent();
     for (const p of [first, second]) assert.equal((await p.locator('body').textContent()).includes(question), false);
     await first.locator('#buzzer').tap();
     await textIs(host, '.roster .selected .player-name', 'Саша');
     await status(first, 'Вы отвечаете!');
+    await checkActions(host, ['correct', 'wrong']);
     assert.ok(await buzzer.evaluate(el => el === document.querySelector('#buzzer')));
     await status(second, 'Отвечает другой игрок');
     assert.equal(await second.isDisabled('#buzzer'), true);
@@ -316,8 +324,11 @@ async function run() {
     await status(first, 'Ждём следующего вопроса');
     assert.equal(await first.isDisabled('#buzzer'), true);
     await status(second, 'Можно отвечать!');
+    await checkActions(host, ['reveal', 'next']);
     await second.locator('#buzzer').tap();
     await textIs(host, '.roster .selected .player-name', 'Оля');
+    await checkActions(host, ['correct', 'wrong']);
+    assert.equal(await host.locator('.reaction').count(), 0);
     await click(host, 'correct');
     await checkReaction(host, 'correct_1');
     await score(second, 100);
@@ -340,16 +351,6 @@ async function run() {
     assert.equal(await host.locator('.roster .away').count(), 0);
     await action(host, 'question').first().click();
     await status(first, 'Можно отвечать!');
-    await second.locator('#buzzer').tap();
-    await textIs(host, '.roster .selected .player-name', 'Оля');
-    await visible(host, '.verdict [data-action=noAnswer]');
-    await click(host, 'noAnswer');
-    await status(second, 'Ждём следующего вопроса');
-    await score(second, 100);
-    await score(first, -100);
-    assert.equal(await host.locator('.reaction').count(), 0);
-    assert.equal(await second.isDisabled('#buzzer'), true);
-    await status(first, 'Можно отвечать!');
     await first.locator('#buzzer').tap();
     await textIs(host, '.roster .selected .player-name', 'Саша');
     await click(host, 'correct');
@@ -359,12 +360,47 @@ async function run() {
     await click(host, 'next');
     console.log('F5 rejoin with retained -100 and next +200 passed.');
 
+    await action(host, 'question').first().click();
+    await Promise.all([first, second].map(p => status(p, 'Можно отвечать!')));
+    await click(host, 'noAnswer');
+    await visible(host, '.prompt .answer');
+    await checkActions(host, ['next']);
+    assert.equal(await host.locator('.reaction').count(), 0);
+    for (const phone of [first, second]) {
+      await status(phone, 'Вопрос закрыт');
+      await score(phone, 100);
+      assert.equal(await phone.isDisabled('#buzzer'), true);
+    }
+    await host.waitForFunction(() => window.played === 10);
+    await click(host, 'next');
+
+    await action(host, 'question').first().click();
+    await status(first, 'Можно отвечать!');
+    await first.locator('#buzzer').tap();
+    await click(host, 'wrong');
+    await score(first, -300);
+    await status(second, 'Можно отвечать!');
+    await textIs(host, '.retry-actions [data-action=next]', 'К табло');
+    await click(host, 'next');
+    await visible(host, '.board');
+    await status(second, 'Ведущий выбирает вопрос');
+    assert.equal(await second.isDisabled('#buzzer'), true);
+    assert.equal(await host.locator('.question, .reaction').count(), 0);
+    assert.equal(await action(host, 'question').count(), 21);
+    console.log('No answer before first buzz, retry and direct return to the board passed.');
+
+    await host.locator('.board button[data-row="1"][data-col="3"]').click();
+    await status(first, 'Можно отвечать!');
+    await first.locator('#buzzer').tap();
+    await click(host, 'correct');
+    await score(first, 100);
+    await click(host, 'next');
     await click(host, 'finish');
     await click(host, 'results');
     await status(first, 'Игра завершена');
     await status(second, 'Игра завершена');
     assert.deepEqual([...soundFiles].sort(), ['buzz.mp3', 'correct.mp3', 'finish.mp3', 'no_answer.mp3', 'open.mp3', 'wrong.mp3']);
-    await host.waitForFunction(() => window.played === 11, null, { timeout: 5000 });
+    await host.waitForFunction(() => window.played === 17, null, { timeout: 5000 });
     console.log('All six host MP3 cues played. No audio downloads on players.');
     await textIs(host, '.final h1', 'Ничья!');
     assert.deepEqual(await host.locator('.final .roster strong').allTextContents(), ['100', '100']);

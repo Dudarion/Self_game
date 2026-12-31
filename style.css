@@ -521,6 +521,7 @@ footer svg { color: #b39afb }
 }
 .actions .subtle { background: #ffffff13 }
 .actions .btn { flex: none; min-height: 50px }
+.retry-actions { display: flex; align-items: center; gap: 12px; flex: none }
 .waiting { gap: 12px; font-size: clamp(15px, 1.4vw, 26px); font-weight: 700 }
 .responding, .result {
   min-width: 0;
@@ -544,12 +545,16 @@ footer svg { color: #b39afb }
   font-weight: 800;
 }
 .verdict svg { width: clamp(24px, 2.5vw, 36px); height: auto; stroke-width: 3 }
+.verdict span { line-height: 1.1 }
+.verdict small { display: block; font-size: clamp(14px, min(1.35vw, 2.5vh), 26px) }
 .correct { background: #25da96; color: #062c2d; box-shadow: 0 4px #0c967c }
 .wrong { background: #ee3857; box-shadow: 0 4px #ac1644 }
 .no-answer { background: var(--gold); color: #322506; box-shadow: 0 4px #c28919 }
 .no-answer svg { stroke-width: 2.2 }
 @container (max-width: 610px) {
   .judge .actions { flex-direction: column; align-items: flex-start }
+  .open .actions { flex-wrap: wrap }
+  .retry-actions { margin-left: auto }
   .verdict { align-self: stretch }
   .verdict button { flex: 1 0 auto; padding: 0 8px; gap: 5px; font-size: 16px }
 }

@@ -81,32 +81,43 @@ export class Game {
     return true;
   }
 
+  get awaitingFirstBuzz() {
+    return this.phase === 'opening' || (this.phase === 'open' && !this.tried.size);
+  }
+
+  noAnswer() {
+    if (!this.awaitingFirstBuzz) return false;
+    this.phase = 'reveal';
+    return true;
+  }
+
   judge(correct) {
     if (this.phase !== 'judge') return;
     this.responder.score += (correct ? 1 : -1) * this.current.points;
-    if (correct) this.phase = 'reveal';
-    else this.pass();
-  }
-
-  // И после ошибки, и при отсутствии ответа попытка игрока использована.
-  pass() {
-    if (this.phase !== 'judge') return false;
+    if (correct) {
+      this.phase = 'reveal';
+      return;
+    }
     this.tried.add(this.responder.id);
     this.responder = null;
     this.turn++;
     this.phase = this.online.some(p => !this.tried.has(p.id)) ? 'open' : 'reveal';
-    return true;
   }
 
   reveal() {
-    if (this.phase === 'open') this.phase = 'reveal';
+    if (this.phase !== 'open') return false;
+    this.phase = 'reveal';
+    return true;
   }
 
   next() {
-    if (this.phase !== 'reveal') return;
+    // После ошибки ведущий может закрыть вопрос, пока никто не перехватил ход.
+    const waitingAfterError = this.phase === 'open' && this.tried.size > 0;
+    if (this.phase !== 'reveal' && !waitingAfterError) return false;
     this.phase = this.used.size === this.total ? 'final' : 'board';
     this.current = null;
     this.responder = null;
+    return true;
   }
 
   reset() {

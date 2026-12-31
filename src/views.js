@@ -64,7 +64,8 @@ export const help = `${closeButton}<h2>Как играть</h2>
     <li><b>Ведущий создаёт сервер</b>Загрузите файл XLSX или откройте пример. Оставьте вкладку открытой до конца игры.</li>
     <li><b>Игроки подключаются</b>Сканируйте QR-код или введите код комнаты и своё имя. Нажмите «Подключиться».</li>
     <li><b>Кто быстрее?</b>Ведущий открывает вопрос. Жмите «Ответить» на телефоне. Кто первым успел, отвечает вслух.</li>
-    <li><b>Счёт решает</b>За верный ответ прибавляется стоимость вопроса, за ошибку она вычитается. Кнопка «Нет ответа» передаёт ход остальным без штрафа. Побеждает игрок с наибольшим счётом.</li>
+    <li><b>Нет ответа</b>Пока никто не нажал «Ответить», ведущий может закрыть приём ответов без изменения счёта.</li>
+    <li><b>Счёт решает</b>За верный ответ прибавляется стоимость вопроса, за ошибку она вычитается. После ошибки остальные игроки могут ответить, пока ведущий не нажмёт «К табло». Побеждает игрок с наибольшим счётом.</li>
   </ol>
   <a class="link" href="examples/quiz.xlsx" download>${icon('download', 18)}Скачать пример XLSX</a>`;
 
@@ -150,22 +151,25 @@ function question(game) {
   const { text, points, category, answer } = game.current;
   const { responder, phase } = game;
   const last = game.used.size === game.total;
+  const next = `<button class="btn primary" data-action="next">${last ? 'К итогам' : 'К табло'} ${icon('arrow')}</button>`;
   let actions = '';
-  if (phase === 'open') {
-    actions = `<div class="waiting"><i class="dot"></i>${game.online.some(p => game.canBuzz(p.id)) ? 'Ждём ответа' : 'Нет активных игроков'}</div>
-      <button class="subtle" data-action="reveal">${answer ? 'Показать ответ' : 'Завершить вопрос'} ${icon('arrow', 18)}</button>`;
+  if (phase === 'opening' || phase === 'open') {
+    const waiting = phase === 'opening' ? 'Открываем вопрос…' :
+      game.online.some(p => game.canBuzz(p.id)) ? 'Ждём ответа' : 'Нет активных игроков';
+    const controls = game.awaitingFirstBuzz
+      ? `<div class="verdict"><button class="no-answer" data-action="noAnswer" title="Закрыть приём ответов без изменения счёта">${icon('clock', 32)} Нет ответа</button></div>`
+      : `<div class="retry-actions">${answer ? '<button class="subtle" data-action="reveal">Показать ответ</button>' : ''}${next}</div>`;
+    actions = `<div class="waiting"><i class="dot"></i>${waiting}</div>${controls}`;
   }
   if (phase === 'judge') {
     actions = `<div class="responding"><small>Отвечает</small>${esc(responder.name)}</div>
       <div class="verdict">
-        <button class="correct" data-action="correct" aria-label="Верно, плюс ${points}">${icon('check', 35)} +${points}</button>
-        <button class="wrong" data-action="wrong" aria-label="Неверно, минус ${points}">${icon('close', 35)} −${points}</button>
-        <button class="no-answer" data-action="noAnswer" title="Передать ход без изменения счёта">${icon('clock', 32)} Нет ответа</button>
+        <button class="correct" data-action="correct" aria-label="Правильно, плюс ${points}">${icon('check', 35)}<span><small>Правильно</small>+${points}</span></button>
+        <button class="wrong" data-action="wrong" aria-label="Неправильно, минус ${points}">${icon('close', 35)}<span><small>Неправильно</small>−${points}</span></button>
       </div>`;
   }
   if (phase === 'reveal') {
-    actions = `<strong class="result">${responder ? esc(responder.name) + ' +' + points : 'Вопрос закрыт'}</strong>
-      <button class="btn primary" data-action="next">${last ? 'К итогам' : 'К табло'} ${icon('arrow')}</button>`;
+    actions = `<strong class="result">${responder ? esc(responder.name) + ' +' + points : 'Вопрос закрыт'}</strong>${next}`;
   }
   return `<section class="question ${phase}">
     <div class="question-label">${esc(category)} <span>${points}</span></div>

@@ -69,6 +69,11 @@ test('После штрафа принимается только новое н�
   const turn = openQuestion(game);
   game.buzz('a', turn);
   game.judge(false);
+  assert.equal(game.phase, 'open');
+  assert.notEqual(game.turn, turn);
+  assert.equal(game.noAnswer(), false);
+  assert.equal(game.stateFor('a').enabled, false);
+  assert.equal(game.stateFor('b').enabled, true);
   assert.equal(game.stateFor('a').score, -100);
   assert.equal(game.buzz('b', turn), false);
   assert.equal(game.buzz('a', game.turn), false);
@@ -78,7 +83,24 @@ test('После штрафа принимается только новое н�
   assert.equal(game.phase, 'reveal');
 });
 
-test('«Нет ответа» сохраняет счёт и даёт остальным новую попытку с новым номером хода', () => {
+test('«Нет ответа» во время открытия закрывает вопрос даже при позднем вызове open', () => {
+  const game = startGame();
+  assert.equal(game.noAnswer(), false);
+  assert.equal(game.select(0, 0), true);
+  game.next();
+  assert.equal(game.phase, 'opening');
+  assert.equal(game.noAnswer(), true);
+  game.open();
+  assert.equal(game.phase, 'reveal');
+  assert.equal(game.buzz('a', game.turn), false);
+  assert.equal(game.stateFor('a').score, 0);
+  game.next();
+  assert.equal(game.phase, 'board');
+  assert.equal(game.select(0, 0), false);
+  assert.equal(game.buzz('a', openQuestion(game, 1)), true);
+});
+
+test('«Нет ответа» до первого нажатия закрывает приём и сохраняет накопленные баллы', () => {
   const game = startGame();
   game.buzz('a', openQuestion(game));
   game.judge(false);
@@ -87,35 +109,56 @@ test('«Нет ответа» сохраняет счёт и даёт остал
   game.next();
 
   const turn = openQuestion(game, 1);
-  assert.equal(game.pass(), false);
-  assert.ok(game.buzz('b', turn));
-  assert.ok(game.pass());
-  assert.equal(game.stateFor('b').score, 100);
-  assert.equal(game.stateFor('b').selected, false);
-  assert.equal(game.stateFor('b').enabled, false);
-  assert.equal(game.stateFor('a').enabled, true);
-  assert.equal(game.buzz('b', game.turn), false);
-  assert.equal(game.buzz('a', turn), false);
-  assert.ok(game.buzz('a', game.turn));
-  assert.ok(game.pass());
-  assert.equal(game.stateFor('a').score, -100);
+  game.next();
+  assert.equal(game.phase, 'open');
+  assert.equal(game.noAnswer(), true);
   assert.equal(game.phase, 'reveal');
   assert.equal(game.responder, null);
-  assert.equal(game.pass(), false);
+  assert.equal(game.noAnswer(), false);
+  assert.equal(game.buzz('a', turn), false);
+  assert.equal(game.buzz('b', game.turn), false);
+  assert.equal(game.stateFor('a').enabled, false);
+  assert.equal(game.stateFor('b').enabled, false);
+  assert.equal(game.stateFor('a').score, -100);
+  assert.equal(game.stateFor('b').score, 100);
   game.next();
   assert.equal(game.phase, 'final');
+  assert.equal(game.noAnswer(), false);
 });
 
-test('Один игрок может пропустить вопрос без штрафа и ответить на следующий', () => {
+test('После нажатия нельзя пропустить оценку через «Нет ответа» или переход к табло', () => {
   const game = startGame();
-  game.leave('b');
   game.buzz('a', openQuestion(game));
-  assert.ok(game.pass());
-  assert.equal(game.phase, 'reveal');
+  assert.equal(game.noAnswer(), false);
   game.next();
-  assert.ok(game.buzz('a', openQuestion(game, 1)));
+  assert.equal(game.phase, 'judge');
+  assert.equal(game.responder.id, 'a');
   game.judge(true);
-  assert.equal(game.stateFor('a').score, 300);
+  assert.equal(game.stateFor('a').score, 100);
+});
+
+test('После ошибки ведущий может сразу вернуться к табло или подвести итоги', () => {
+  const game = startGame();
+  game.buzz('a', openQuestion(game));
+  game.judge(false);
+  const retryTurn = game.turn;
+  assert.equal(game.stateFor('b').enabled, true);
+  game.next();
+  assert.equal(game.phase, 'board');
+  assert.equal(game.current, null);
+  assert.equal(game.buzz('b', retryTurn), false);
+  assert.equal(game.select(0, 0), false);
+
+  const turn = openQuestion(game, 1);
+  assert.equal(game.buzz('b', retryTurn), false);
+  assert.equal(game.buzz('b', turn), true);
+  game.judge(false);
+  assert.equal(game.stateFor('a').enabled, true);
+  game.next();
+  assert.equal(game.phase, 'final');
+  assert.equal(game.buzz('a', game.turn), false);
+  assert.equal(game.stateFor('a').score, -100);
+  assert.equal(game.stateFor('b').score, -300);
 });
 
 test('На следующем вопросе разрешена новая попытка, старые нажатия отброшены', () => {
@@ -124,6 +167,8 @@ test('На следующем вопросе разрешена новая по�
   game.judge(false);
   const retryTurn = game.turn;
   game.reveal();
+  assert.equal(game.phase, 'reveal');
+  assert.equal(game.buzz('b', retryTurn), false);
   game.next();
   assert.equal(game.select(0, 0), false);
   const newTurn = openQuestion(game, 1);

@@ -1,8 +1,8 @@
-import { Game, cleanName } from './game.js?v=6';
+import { Game, cleanName } from './game.js?v=7';
 import { createServer, joinServer, makeId, warmConnection } from './network.js?v=4';
 import { connectionInfo } from './connection-info.js';
 import { sound } from './sound.js?v=6';
-import * as view from './views.js?v=6';
+import * as view from './views.js?v=7';
 
 const root = document.querySelector('#app');
 const networkButton = document.createElement('button');
@@ -166,7 +166,10 @@ function host() {
       render();
     },
     update: render,
-    buzz() { advance('buzz'); },
+    buzz() {
+      root.querySelector('.reaction')?.remove();
+      advance('buzz');
+    },
   });
 }
 
@@ -337,14 +340,18 @@ const actions = {
   correct: () => judge(true),
   wrong: () => judge(false),
   noAnswer() {
-    if (!game.pass()) return;
-    root.querySelector('.reaction')?.remove();
+    if (!game.noAnswer()) return;
+    clearTimeout(opening);
     advance('no_answer');
   },
-  reveal() { game.reveal(); advance(); },
-  next() {
+  reveal() {
+    if (!game.reveal()) return;
     root.querySelector('.reaction')?.remove();
-    game.next();
+    advance();
+  },
+  next() {
+    if (!game.next()) return;
+    root.querySelector('.reaction')?.remove();
     advance(game.phase === 'final' ? 'finish' : '');
   },
   finish() {

@@ -48,6 +48,16 @@ export function home({ muted, name, code, progress, error }) {
     <footer>${icon('wifi', 20)}Подключитесь к одной сети Wi-Fi</footer>`;
 }
 
+export const networkHelp = `${closeButton}<h2>Подключение</h2>
+  <p class="network-summary"></p>
+  <p>Браузер может скрыть локальный IP. Сравните адрес и маску сети на компьютере и телефоне.</p>
+  <ul class="steps">
+    <li><b>Windows</b>Введите <code>ipconfig</code> в командной строке. Найдите IPv4 и маску у адаптера Wi-Fi.</li>
+    <li><b>Android и iPhone</b>Откройте настройки Wi-Fi и сведения о подключённой сети.</li>
+  </ul>
+  <p>При маске 255.255.255.0 первые три числа должны совпадать. Если ведущий ответил, а связь не установилась, проверьте изоляцию устройств в сети Wi-Fi.</p>
+  <button class="link" data-action="refreshIP">Обновить IP</button>`;
+
 export const help = `${closeButton}<h2>Как играть</h2>
   <ol class="steps">
     <li><b>Соберитесь у одного экрана</b>Подключите компьютер и телефоны к общей сети Wi-Fi с интернетом.</li>

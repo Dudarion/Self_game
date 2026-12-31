@@ -1,9 +1,16 @@
 import { Game, cleanName } from './game.js';
-import { createServer, joinServer, makeId } from './network.js?v=2';
+import { createServer, joinServer, makeId } from './network.js?v=3';
+import { connectionInfo } from './connection-info.js';
 import { sound } from './sound.js';
-import * as view from './views.js?v=2';
+import * as view from './views.js?v=3';
 
 const root = document.querySelector('#app');
+const networkButton = document.createElement('button');
+networkButton.id = 'network-status';
+networkButton.dataset.action = 'network';
+networkButton.setAttribute('aria-haspopup', 'dialog');
+networkButton.title = 'Как проверить IP и подключение';
+const info = connectionInfo(networkButton);
 const dialog = document.querySelector('#dialog');
 const toast = document.querySelector('#toast');
 const fileInput = document.querySelector('#file');
@@ -28,7 +35,6 @@ function render() {
   if (game && lobby) {
     root.className = ['lobby', 'final'].includes(game.phase) ? 'host' : 'playing';
     root.innerHTML = view.host(game, { ...lobby, muted: form.muted });
-    fitText();
   } else if (player) {
     root.className = 'controller';
     root.innerHTML = view.remote(player, disconnected);
@@ -36,6 +42,8 @@ function render() {
     root.className = 'home';
     root.innerHTML = view.home(form);
   }
+  root.append(networkButton);
+  if (game && lobby) fitText();
 }
 
 // Вопросы и названия произвольной длины масштабируем по доступному месту.
@@ -79,7 +87,7 @@ function confirmAction(title, text, action, label) {
     <button class="btn secondary" data-action="${action}">${label}</button></div>`);
 }
 
-function leave(error = '') {
+function leave(error = '', stage = '') {
   clearTimeout(opening);
   dialog.close();
   client?.close();
@@ -91,6 +99,7 @@ function leave(error = '') {
   form.progress = '';
   form.error = error;
   disconnected = false;
+  info.failed(stage);
   render();
 }
 
@@ -102,6 +111,8 @@ function advance(effect) {
 
 function host() {
   sound.unlock();
+  info.reset();
+  info.refresh();
   form.error = '';
   form.progress = 'host';
   game = new Game();
@@ -122,6 +133,7 @@ function host() {
       stayAwake();
     },
     offline(value) {
+      info.reset(value ? 'Поиск недоступен' : 'Можно подключаться по коду');
       if (lobby.offline === value) return;
       lobby.offline = value;
       render();
@@ -140,10 +152,12 @@ async function join() {
   }
   form.error = '';
   form.progress = 'join';
+  info.reset('Ищем комнату…');
+  info.refresh();
   render();
   if (location.hash.startsWith('#direct=') && room === form.code) {
     try {
-      const { showManualPlayer } = await import('./manual.js');
+      const { showManualPlayer } = await import('./manual.js?v=3');
       if (form.progress === 'join') {
         showManualPlayer(dialog, location.hash.slice('#direct='.length), connectPlayer, () => leave());
       }
@@ -169,7 +183,9 @@ function connectPlayer(manualLink) {
       render();
       stayAwake();
     },
-    offline() { disconnected = true; render(); },
+    answered: info.answered,
+    connected: info.connected,
+    offline() { info.reset('Восстанавливаем связь…'); disconnected = true; render(); },
     error: leave,
   });
 }
@@ -227,6 +243,14 @@ function buzz() {
 }
 
 const actions = {
+  network() {
+    show(view.networkHelp);
+    dialog.querySelector('.network-summary').textContent = networkButton.textContent;
+  },
+  refreshIP() {
+    dialog.close();
+    info.refresh();
+  },
   help: () => show(view.help),
   dismiss: () => dialog.close(),
   mute() {
@@ -251,7 +275,7 @@ const actions = {
   invite: () => show(view.closeButton + view.invitation(lobby)),
   async manual() {
     try {
-      const { showManualHost } = await import('./manual.js');
+      const { showManualHost } = await import('./manual.js?v=3');
       if (server) showManualHost(dialog, lobby.code, server.accept);
     } catch { notify('Не удалось загрузить прямое подключение. Обновите страницу.'); }
   },

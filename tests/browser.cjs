@@ -50,6 +50,20 @@ async function textIs(page, selector, value) {
 const status = (p, value) => textIs(p, '.remote p', value);
 const score = (p, value) => textIs(p, '.remote strong', String(value));
 
+async function checkNetworkStatus(page, connected = false) {
+  // Проверяем подписи в браузере, сам адрес не нужен даже при ошибке теста.
+  await page.waitForFunction(player => {
+    const text = document.querySelector('button#network-status')?.innerText || '';
+    return /Локальный\s+IP/i.test(text) && (!player || /Ведущий/i.test(text));
+  }, connected);
+  const button = page.locator('#network-status');
+  const box = await button.boundingBox();
+  const { width, height } = page.viewportSize();
+  assert.ok(box && box.width > 0 && box.height > 0 && box.x >= 0 && box.y >= 0 &&
+    box.x + box.width <= width && box.y + box.height <= height,
+    'Кнопка сетевого статуса должна целиком помещаться на экране');
+}
+
 async function checkWelcome(page, mobile) {
   await visible(page, '.brand');
   assert.match(await page.title(), /^Своя игра/);
@@ -63,6 +77,12 @@ async function checkWelcome(page, mobile) {
   const resources = await page.evaluate(() => performance.getEntriesByType('resource').map(e => new URL(e.name).pathname));
   assert.equal(resources.filter(u => u.includes('/assets/buzzer')).length, 1, 'Нужна только одна версия иллюстрации');
   assert.ok(!resources.some(u => u.includes('/vendor/')), 'Библиотеки комнаты не нужны на стартовой странице');
+  await checkNetworkStatus(page);
+  await page.locator('#network-status').click().catch(() => assert.fail('Кнопка сетевого статуса недоступна'));
+  await visible(page, 'dialog[open]');
+  await page.waitForFunction(() => /ipconfig/i.test(document.querySelector('dialog[open]')?.innerText));
+  await click(page, 'dismiss');
+  await page.locator('dialog').waitFor({ state: 'hidden' });
 }
 
 // Смотрим только тип входящего пакета. SDP, код комнаты и названия тем в лог не попадают.
@@ -104,7 +124,7 @@ async function run() {
       otherBrowser = await chromium.launch({ channel: 'msedge', args });
       console.log('Edge', otherBrowser.version());
     }
-    console.log('Chrome', browser.version(), origin);
+    console.log('Chrome', browser.version());
     async function open(label, mobile = false, src = url) {
       const instance = (otherBrowser && label === 'player-2') ? otherBrowser : browser;
       const context = await instance.newContext({
@@ -142,6 +162,7 @@ async function run() {
     const host = await open('host');
     await click(host, 'host');
     await success(host, '.invitation strong');
+    await checkNetworkStatus(host);
     const room = (await host.locator('.invitation strong').textContent()).replace(/\D/g,'');
     assert.match(room, /^\d{6}$/);
     await visible(host, '.qr svg');
@@ -168,13 +189,16 @@ async function run() {
       await host.fill('.manual-answer', await phone.inputValue('.manual-code'));
       await host.locator('.manual-accept').click();
       await success(phone, '.remote h1');
+      await checkNetworkStatus(phone, true);
       await checkWebRTC(phone);
       await textIs(host, '.count', '1');
       await click(host, 'start');
       await visible(host, '.board');
+      await checkNetworkStatus(host);
       assert.equal(await action(host, 'question').count(), 25);
       await action(host, 'question').first().click();
       await status(phone, 'Можно отвечать!');
+      await checkNetworkStatus(phone, true);
       await phone.locator('#buzzer').tap();
       await textIs(host, '.roster .selected .player-name', 'Таня');
       await click(host, 'correct');
@@ -204,6 +228,7 @@ async function run() {
       await page.locator('#join button[type=submit]').tap();
       await success(page, '.remote h1', signalTimeout);
       await textIs(page, '.remote h1', name);
+      await checkNetworkStatus(page, true);
       const peer = received(host, 'OFFER', start) && received(page, 'ANSWER', start);
       const mqtt = received(host, 'PUBLISH', start) && received(page, 'PUBLISH', start);
       assert.ok((!noPeer && peer) || (!noMQTT && mqtt), 'Не зафиксирован обмен сигналами с ведущим');
@@ -224,12 +249,14 @@ async function run() {
 
     await click(host, 'start');
     await visible(host, '.board');
+    await checkNetworkStatus(host);
     assert.equal(await action(host, 'question').count(), 25);
     await status(first, 'Ведущий выбирает вопрос');
     await action(host, 'question').first().click();
     await status(first, 'Открываем вопрос…');
     assert.equal(await first.isDisabled('#buzzer'), true);
     await Promise.all([first, second].map(p => status(p, 'Можно отвечать!')));
+    await Promise.all([first, second].map(p => checkNetworkStatus(p, true)));
     const question = await host.locator('.prompt p').textContent();
     for (const p of [first, second]) assert.equal((await p.locator('body').textContent()).includes(question), false);
     await first.locator('#buzzer').tap();
@@ -284,7 +311,12 @@ async function run() {
     console.log('PASS: final standings, host shutdown, all page errors checked.');
   } catch (error) {
     for (const [label, page] of pages) {
-      console.error(label, (await page.locator('#app').textContent({timeout: 1000}).catch(()=>'')).trim().replace(/\s+/g,' ').replace(/\d{3} ?\d{3}/g, '<room>').slice(0,500));
+      const summary = await page.locator('#app').evaluate(app => {
+        const copy = app.cloneNode(true);
+        copy.querySelector('#network-status')?.remove();
+        return copy.textContent;
+      }, null, { timeout: 1000 }).catch(() => '');
+      console.error(label, summary.trim().replace(/\s+/g,' ').replace(/\d{3} ?\d{3}/g, '<room>').slice(0,500));
     }
     throw error;
   } finally {

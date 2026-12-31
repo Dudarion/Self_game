@@ -108,7 +108,7 @@ export function createServer(game, events) {
     events.ready(code);
     status();
 
-    import('./rendezvous.js').then(({ watchRoom }) =>
+    import('./rendezvous.js?v=3').then(({ watchRoom }) =>
       watchRoom(signal, code, iceServers, accept, online => {
         if (signal.aborted) return;
         backupOnline = online;
@@ -176,6 +176,7 @@ export function joinServer({ code, id, name, manualLink }, events) {
   let link, peer, watchdog, retry, attempt;
   let closed = false;
   let joined = false;
+  let answered = false;
   let lastSeen;
 
   function stop() {
@@ -196,28 +197,49 @@ export function joinServer({ code, id, name, manualLink }, events) {
     stop();
   }
 
-  function fail(message) {
+  function fail(message, stage) {
     close();
-    events.error(message);
+    events.error(message, stage);
   }
 
   function reconnect() {
     if (closed || (attempt.signal.aborted && !link)) return;
-    if (!joined || manualLink) return fail(connectionError);
+    if (joined && manualLink) return fail('Связь прервалась. Попросите ведущего создать новое приглашение.', 'Нет связи');
+    if (!joined) {
+      if (answered) return fail(
+        'Ведущий ответил, но прямое соединение не открылось. Проверьте доступ браузера к локальной сети и изоляцию устройств в настройках Wi-Fi.',
+        'Сбой прямой связи'
+      );
+      return fail(connectionError, 'Нет ответа от ведущего');
+    }
     stop();
     events.offline();
     retry = setTimeout(connect, 2000);
   }
 
   function check() {
-    if (Date.now() - lastSeen > pulse * 4) reconnect();
+    // У резервного канала есть время собрать ICE-адреса и дождаться ответа.
+    if (Date.now() - lastSeen > (!link && answered ? 26000 : pulse * 4)) reconnect();
   }
 
   function connect() {
     attempt = new AbortController();
     const { signal } = attempt;
+    answered = false;
     lastSeen = Date.now();
     watchdog = setInterval(check, 1000);
+
+    function watch(pc) {
+      if (!pc || signal.aborted) return;
+      const progress = () => {
+        if (signal.aborted || !pc.remoteDescription) return;
+        answered = true;
+        events.answered(pc);
+      };
+      pc.addEventListener('signalingstatechange', progress, { signal });
+      pc.addEventListener('iceconnectionstatechange', progress, { signal });
+      progress();
+    }
 
     // Первая открывшаяся линия выигрывает. Только после этого отправляем
     // имя и идентификатор. Вторая попытка не может вытеснить первую.
@@ -230,6 +252,7 @@ export function joinServer({ code, id, name, manualLink }, events) {
         peer = null;
       }
       lastSeen = Date.now();
+      let accepted = false;
       channel.on('data', packet => {
         if (closed || channel !== link || !packet) return;
         lastSeen = Date.now();
@@ -239,6 +262,10 @@ export function joinServer({ code, id, name, manualLink }, events) {
         if (packet.type === 'state' && typeof packet.name === 'string' &&
             typeof packet.phase === 'string' && Number.isSafeInteger(packet.score) &&
             Number.isSafeInteger(packet.turn) && typeof packet.enabled === 'boolean') {
+          if (!accepted) {
+            accepted = true;
+            events.connected(channel.peerConnection);
+          }
           joined = true;
           events.state(packet);
         }
@@ -254,8 +281,8 @@ export function joinServer({ code, id, name, manualLink }, events) {
     function backup() {
       if (signal.aborted || started) return;
       started = true;
-      import('./rendezvous.js').then(({ dialRoom }) => {
-        if (!signal.aborted) return dialRoom(signal, code, iceServers, attach);
+      import('./rendezvous.js?v=3').then(({ dialRoom }) => {
+        if (!signal.aborted) return dialRoom(signal, code, iceServers, attach, watch);
       }).catch(() => { /* Основной канал может ещё открыться. */ });
     }
     const timer = setTimeout(backup, 2200);
@@ -270,6 +297,7 @@ export function joinServer({ code, id, name, manualLink }, events) {
         if (signal.aborted) return;
         const channel = current.connect(roomId(code), { reliable: true, serialization: 'json' });
         if (!channel) return backup();
+        watch(channel.peerConnection);
         channel.on('open', () => attach(channel, true));
         channel.on('error', backup);
         channel.on('close', backup);

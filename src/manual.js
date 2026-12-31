@@ -1,5 +1,5 @@
 import qrcode from '../vendor/qrcode.js';
-import { makeOffer, makeAnswer } from './direct.js';
+import { makeOffer, makeAnswer } from './direct.js?v=3';
 
 const lifetime = 3 * 60_000;
 const maxBytes = 32 * 1024;

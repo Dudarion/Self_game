@@ -257,6 +257,20 @@ footer {
   padding: 18px 0 32px;
 }
 footer svg { color: #b39afb }
+.home footer { padding-bottom: 0 }
+#network-status {
+  align-self: center;
+  color: #a7a4c4;
+  font: 500 12px/1.45 Manrope, sans-serif;
+  font-variant-numeric: tabular-nums;
+  padding: 6px 0 max(8px, env(safe-area-inset-bottom));
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+#network-status::after { content: ' ⓘ'; font-family: sans-serif }
+#network-status:hover { color: #e6deff }
+.network-summary { color: var(--gold); margin-bottom: 14px; overflow-wrap: anywhere }
+.network-summary ~ .link { margin: 18px auto 0 }
 
 /* Комната ведущего */
 .lobby {
@@ -345,7 +359,7 @@ footer svg { color: #b39afb }
 
 /* Табло */
 #app.playing {
-  padding: 0 clamp(12px, 1.65vw, 36px) clamp(12px, 2.8vh, 32px);
+  padding: 0 clamp(12px, 1.65vw, 36px);
   height: 100vh;
   height: 100dvh;
   min-height: 480px;
@@ -595,6 +609,7 @@ footer svg { color: #b39afb }
   .help { font-size: 13px; gap: 6px }
   .help svg { width: 18px }
   .welcome { display: flex; flex-direction: column; padding: 4px 0 12px; gap: 22px }
+  .welcome:has(.error) .intro, .welcome:has(.cancel) .intro { display: none }
   .intro { padding: 0 }
   .intro h1 { font-size: clamp(24px, 6.7vw, 36px) }
   .intro p { display: none }

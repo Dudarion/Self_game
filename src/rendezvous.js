@@ -1,5 +1,5 @@
 import '../vendor/paho-mqtt.js';
-import { makeOffer, makeAnswer } from './direct.js';
+import { makeOffer, makeAnswer } from './direct.js?v=3';
 
 // Брокеры независимы. Ведущий слушает оба, а пульт обращается к ним,
 // только если PeerJS не установил прямое соединение достаточно быстро.
@@ -127,7 +127,7 @@ export async function watchRoom(signal, code, iceServers, onChannel, status) {
   }, status);
 }
 
-export async function dialRoom(signal, code, iceServers, onChannel) {
+export async function dialRoom(signal, code, iceServers, onChannel, watch) {
   const id = hex(crypto.getRandomValues(new Uint8Array(16)));
   let connected = false;
   const offer = await makeOffer(link => {
@@ -136,6 +136,7 @@ export async function dialRoom(signal, code, iceServers, onChannel) {
     else onChannel(link);
   }, 22000, iceServers);
   if (signal.aborted) return offer.close();
+  watch(offer.peerConnection);
   signal.addEventListener('abort', () => { if (!connected) offer.close(); }, { once: true });
   const keys = await roomKeys(code);
   const bytes = await keys.seal({ id, sdp: offer.sdp });

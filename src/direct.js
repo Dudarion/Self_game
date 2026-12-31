@@ -20,6 +20,7 @@ function directLink(pc, channel) {
     handlers.data?.(message);
   };
   return {
+    peerConnection: pc,
     get open() { return channel.readyState === 'open'; },
     on(type, listener) { handlers[type] = listener; },
     send(message) { channel.send(JSON.stringify(message)); },
@@ -69,6 +70,7 @@ async function describe(remote, onChannel, lifetime, iceServers) {
     }
     pc.onicegatheringstatechange = null;
     return {
+      peerConnection: pc,
       sdp: pc.localDescription.sdp,
       accept(sdp) { return pc.setRemoteDescription({ type: 'answer', sdp }); },
       close,

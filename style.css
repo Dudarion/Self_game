@@ -53,7 +53,7 @@ hr { width: 100%; margin: 24px auto; border: 0; border-top: 1px solid var(--line
   min-height: 100dvh;
   padding: 0 clamp(20px, 5vw, 96px);
 }
-.top, nav, .brand, .help, .icon, footer, .field, .btn, .subtle, .link, .examples,
+.top, nav, .brand, .help, .icon, footer, .field, .btn, .subtle, .link, .pack-heading,
 .lobby-title, .roster li, .guests h2, .scores h2, .invitation, .actions, .waiting, .verdict,
 .verdict button, .question-label, .confirm {
   display: flex;
@@ -274,9 +274,9 @@ footer svg { color: #b39afb }
 
 /* Комната ведущего */
 .lobby {
-  width: min(100%, 980px);
+  width: min(100%, 1040px);
   display: grid;
-  grid-template-columns: 1.15fr 1fr;
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
   align-items: stretch;
   gap: 24px;
   margin: auto;
@@ -291,27 +291,62 @@ footer svg { color: #b39afb }
 .manual-entry { margin-top: 10px; font-size: 13px; color: var(--muted) }
 .qr svg { width: 100% }
 .invitation strong { display: block; font: 750 clamp(22px, 2.65vw, 38px)/1.4 var(--display); color: var(--gold); margin: 5px 0 13px }
+.pack-heading, .pack span { justify-content: space-between; gap: 6px }
+.packs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 9px;
+  margin-top: 14px;
+}
+.pack {
+  display: flex;
+  flex-direction: column;
+  text-align: left;
+  gap: 7px;
+  border: 1px solid #ffffff24;
+  border-radius: 15px;
+  padding: 12px 14px;
+  background: #14142a;
+  line-height: 1.22;
+}
+.pack span {
+  display: flex;
+  align-items: center;
+  color: var(--muted);
+  font-size: 13px;
+  min-height: 18px;
+}
+.pack b { font-weight: 800; text-wrap: balance }
+.pack[aria-pressed="true"] {
+  border-color: #b499ff;
+  background: linear-gradient(120deg, #553898, #38296c);
+}
+.pack[aria-pressed="true"] span { color: #e0d4ff }
+.pack svg { background: var(--gold); border-radius: 50%; color: #281c40; padding: 2px; stroke-width: 3 }
+.pack-info { font-size: 14px; margin: 14px 0; min-height: 45px }
+.pack-topics { margin-top: 3px; padding: 0; color: #c4c2dd; overflow-wrap: anywhere }
+.pack-topics li { display: inline-block; max-width: 100% }
+.pack-topics li:not(:last-child) { margin-right: .25em }
+.pack-topics li:not(:last-child)::after { content: ',' }
 #drop {
   width: 100%;
-  min-height: 154px;
-  margin: 18px auto;
-  padding: 15px;
-  display: grid;
-  place-content: center;
-  justify-items: center;
-  gap: 6px;
-  border-radius: 18px;
+  padding: 10px 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  border-radius: 14px;
   border: 1.5px dashed #8469c8;
   background: #8051ea0f;
   overflow-wrap: anywhere;
+  font-size: 15px;
+  text-align: left;
 }
-#drop svg { color: var(--purple); margin-bottom: 4px }
+#drop svg { color: var(--purple) }
 #drop.loaded { border-color: #509d90; background: #44d89809 }
 #drop.loaded svg { color: var(--green) }
-#drop small { color: var(--muted) }
+#drop small { display: block; color: var(--muted); font-size: 13px }
 #drop.over { background: #8251ff38 }
-.examples { justify-content: space-between; flex-wrap: wrap; gap: 9px }
-.setup .error { margin-bottom: 12px }
 .guests, .scores { display: flex; flex-direction: column; min-width: 0 }
 .guests h2, .scores h2 { gap: 12px; margin-bottom: 18px }
 .guests h2 svg { color: var(--purple) }
@@ -618,7 +653,7 @@ footer svg { color: #b39afb }
     background: linear-gradient(150deg, #517bff, #3858df 86%);
     border-color: #aac3ff;
   }
-  #drop:hover { background: #7844ff24 }
+  #drop:hover, .pack[aria-pressed="false"]:hover { background: #7844ff24; border-color: #a88be9 }
 }
 
 @media (max-width: 1050px) {
@@ -629,7 +664,7 @@ footer svg { color: #b39afb }
   .setup, .guests { padding: 22px }
   .lobby { gap: 16px }
   .invitation { gap: 15px }
-  .examples .link { font-size: 13px }
+  .pack { padding: 10px; font-size: 15px }
   .arena { grid-template-columns: minmax(0,1fr) 205px }
   .actions { gap: 8px }
   .actions .btn, .actions .subtle { padding: 10px 12px; font-size: 13px }
@@ -648,11 +683,27 @@ footer svg { color: #b39afb }
   .intro { padding: 0 }
   .art { max-width: min(76vh,100%); margin: -2% auto 0 }
   footer { padding: 10px 0 16px }
+}
+@media (max-height: 820px) and (min-width: 761px) {
   .lobby { padding: 8px 0 20px; gap: 16px }
   .setup, .guests { padding: 22px }
   .invitation .qr { max-width: 136px }
   .setup hr { margin-block: 16px }
-  #drop { min-height: 130px; margin: 12px 0 }
+  .packs { margin-top: 10px }
+  .pack { padding: 10px; font-size: 15px }
+  .pack-info { margin: 10px 0 }
+  #drop { padding-block: 8px }
+  .guests .roster { max-height: 40vh }
+}
+@media (max-height: 650px) and (min-width: 761px) {
+  .host .top { min-height: 56px }
+  .lobby { gap: 12px; padding-block: 4px 8px }
+  .setup, .guests { padding: 16px 20px }
+  .setup .qr { max-width: 118px }
+  .setup hr { margin-block: 12px }
+  .setup .invitation strong { margin: 2px 0 8px }
+  .pack { padding-block: 8px }
+  .pack-info { margin: 8px 0 }
 }
 @media (max-width: 760px) {
   .top { min-height: 68px }
@@ -678,7 +729,7 @@ footer svg { color: #b39afb }
   .btn { min-height: 51px; font-size: 14px; padding: 11px }
   .or { margin: 14px 0 10px }
   footer { font-size: 13px; padding: 12px 0 max(18px, env(safe-area-inset-bottom)) }
-  .lobby { display: flex; flex-direction: column; max-width: 500px }
+  .lobby { display: flex; flex-direction: column; max-width: 500px; padding: 6px 0 16px }
   .lobby-title { flex-wrap: wrap; gap: 8px }
   .lobby-title .subtle { font-size: 13px; height: 38px; padding: 0 10px }
   .setup, .guests, dialog { padding: 22px 18px; border-radius: 22px }
@@ -688,7 +739,12 @@ footer svg { color: #b39afb }
   .qr { width: 40% }
   .empty { padding: 8px 0 24px }
   .empty svg { display: none }
-  #drop { min-height: 120px; padding: 10px }
+  .packs { gap: 6px }
+  .pack { font-size: 14px; padding: 9px 7px; border-radius: 12px }
+  .pack span { font-size: 12px; gap: 3px }
+  .pack-download { font-size: 13px }
+  .setup hr { margin-block: 16px }
+  #drop { padding: 9px }
   h2 { font-size: 19px }
 }
 @media (max-width: 760px) and (max-height: 760px) {
@@ -703,6 +759,7 @@ footer svg { color: #b39afb }
   .intro, .help svg { display: none }
   .brand { font-size: min(5vw, 17px) }
   .help { padding: 5px 0 }
+  .pack { padding-inline: 5px; font-size: 13px }
   .join { padding-inline: 16px }
   .btn { font-size: 13px }
 }

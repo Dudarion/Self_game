@@ -51,6 +51,22 @@ async function textIs(page, selector, value) {
 const status = (p, value) => textIs(p, '.remote p', value);
 const score = (p, value) => textIs(p, '.remote strong', String(value));
 
+const packs = ['quiz.xlsx', 'how-it-works.xlsx', 'time-machine.xlsx'];
+async function checkPack(host, number, select = true) {
+  const selector = '[data-pack="' + number + '"]';
+  if (select) await host.locator(selector).click();
+  await success(host, selector + '.loaded[aria-pressed=true]');
+  assert.equal(await host.locator('.pack[aria-pressed=true]').count(), 1);
+  assert.equal(await action(host, 'start').isEnabled(), true);
+  await textIs(host, '.pack-summary', '5 тем · 25 вопросов');
+  const href = 'examples/' + packs[number - 1];
+  assert.equal(await host.locator('.pack-download').getAttribute('href'), href);
+  const { readQuiz } = await import('../src/quiz.js');
+  const board = await readQuiz(new Blob([await readFile(path.join(root, href))]));
+  assert.deepEqual(await host.locator('.pack-topics li').allTextContents(), board.map(row => row.name));
+  return board;
+}
+
 async function checkActions(host, expected) {
   const buttons = host.locator('.question .actions button');
   assert.deepEqual(await buttons.evaluateAll(list => list.map(b => b.dataset.action)), expected);
@@ -100,6 +116,7 @@ async function checkWelcome(page, mobile) {
   assert.equal(image, mobile ? 'buzzer-small.webp' : 'buzzer.webp');
   const resources = await page.evaluate(() => performance.getEntriesByType('resource').map(e => new URL(e.name).pathname));
   assert.equal(resources.filter(u => u.includes('/assets/buzzer')).length, 1, 'Нужна только одна версия иллюстрации');
+  assert.ok(!resources.some(u => u.endsWith('.xlsx')), 'При входе пакеты вопросов не загружаются');
   assert.ok(!resources.some(u => u.endsWith('.mp3')), 'На экране входа звуки не загружаются');
   assert.ok(!resources.some(u => u.includes('/vendor/')), 'Библиотеки комнаты не нужны на стартовой странице');
   await checkNetworkStatus(page);
@@ -165,6 +182,7 @@ async function run() {
       const page = await context.newPage();
       page.on('response', response => {
         const path = new URL(response.url()).pathname;
+        if (mobile && path.endsWith('.xlsx')) errors.push([label, 'Пульт скачал пакет вопросов']);
         if (!path.endsWith('.mp3')) return;
         if (mobile || !response.ok()) errors.push([label, path, response.status()]);
         else soundFiles.add(path.split('/').pop());
@@ -211,15 +229,17 @@ async function run() {
     assert.match(room, /^\d{6}$/);
     await visible(host, '.qr svg');
     assert.equal(await host.locator('.qr svg').count(), 1);
-    assert.equal(await action(host, 'start').isEnabled(), false);
     console.log('Room created, QR rendered.');
 
-    await click(host, 'example');
-    await success(host, '#drop.loaded');
-    assert.match(await host.locator('#drop').textContent(), /25/);
+    await checkPack(host, 1, false);
+    assert.equal(await action(host, 'pack').count(), packs.length);
+    await checkPack(host, 2);
+    await checkPack(host, 3);
     await host.locator('#file').setInputFiles(path.join(root,'examples','quiz.xlsx'));
     await textIs(host, '#drop.loaded b', 'quiz.xlsx');
-    console.log('Demo and file upload passed.');
+    assert.equal(await host.locator('.pack[aria-pressed=true], .pack-download').count(), 0);
+    await checkPack(host, 1);
+    console.log('Default pack, switching between packs and file upload passed.');
     if (noPeer && noMQTT) {
       await host.locator('.warning').waitFor({ state: 'visible', timeout: signalTimeout });
       await host.locator('.manual-entry').click();
@@ -404,6 +424,27 @@ async function run() {
     console.log('All six host MP3 cues played. No audio downloads on players.');
     await textIs(host, '.final h1', 'Ничья!');
     assert.deepEqual(await host.locator('.final .roster strong').allTextContents(), ['100', '100']);
+    for (const number of [2, 3]) {
+      await click(host, 'again');
+      await checkPack(host, number - 1, false);
+      await textIs(host, '.count', '2');
+      const pack = await checkPack(host, number);
+      await click(host, 'start');
+      await visible(host, '.board');
+      assert.deepEqual(await host.locator('.board .category').allTextContents(), pack.map(row => row.name));
+      assert.equal(await action(host, 'question').count(), 25);
+      await action(host, 'question').last().click();
+      const question = pack.at(-1).questions.at(-1);
+      await textIs(host, '.prompt p', question.text);
+      await status(first, 'Можно отвечать!');
+      await click(host, 'noAnswer');
+      await textIs(host, '.prompt .answer', question.answer);
+      await click(host, 'next');
+      await click(host, 'finish');
+      await click(host, 'results');
+      await status(second, 'Игра завершена');
+    }
+    console.log('Rounds with both new packs in the same room passed.');
     await click(host, 'exit');
     await click(host, 'leave');
     await textIs(first, '[role=alert]', 'Ведущий закрыл комнату.');

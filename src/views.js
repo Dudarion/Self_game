@@ -1,5 +1,11 @@
 import { icon } from './icons.js?v=6';
 
+export const packs = [
+  { title: 'Разминка', url: 'examples/quiz.xlsx' },
+  { title: 'Как это работает', url: 'examples/how-it-works.xlsx' },
+  { title: 'Машина времени', url: 'examples/time-machine.xlsx' },
+];
+
 export function esc(text) {
   return String(text).replaceAll('&', '&amp;').replaceAll('<', '&lt;')
     .replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&#39;');
@@ -61,13 +67,13 @@ export const networkHelp = `${closeButton}<h2>Подключение</h2>
 export const help = `${closeButton}<h2>Как играть</h2>
   <ol class="steps">
     <li><b>Соберитесь у одного экрана</b>Подключите компьютер и телефоны к общей сети Wi-Fi с интернетом.</li>
-    <li><b>Ведущий создаёт сервер</b>Загрузите файл XLSX или откройте пример. Оставьте вкладку открытой до конца игры.</li>
+    <li><b>Ведущий создаёт сервер</b>Выберите готовый пакет вопросов или загрузите свой XLSX. Оставьте вкладку открытой до конца игры.</li>
     <li><b>Игроки подключаются</b>Сканируйте QR-код или введите код комнаты и своё имя. Нажмите «Подключиться».</li>
     <li><b>Кто быстрее?</b>Ведущий открывает вопрос. Жмите «Ответить» на телефоне. Кто первым успел, отвечает вслух.</li>
     <li><b>Нет ответа</b>Пока никто не нажал «Ответить», ведущий может закрыть приём ответов без изменения счёта.</li>
     <li><b>Счёт решает</b>За верный ответ прибавляется стоимость вопроса, за ошибку она вычитается. После ошибки остальные игроки могут ответить, пока ведущий не нажмёт «К табло». Побеждает игрок с наибольшим счётом.</li>
   </ol>
-  <a class="link" href="examples/quiz.xlsx" download>${icon('download', 18)}Скачать пример XLSX</a>`;
+  <a class="link" href="${packs[0].url}" download>${icon('download', 18)}Скачать пример XLSX</a>`;
 
 export function inviteURL(code) {
   return location.origin + location.pathname + '?room=' + code;
@@ -107,8 +113,41 @@ function roster(game, ranking) {
     </li>`).join('')}</ul>`;
 }
 
+function questionPicker(game, { pack, request, fileName, fileError }) {
+  const ready = game.total > 0;
+  const custom = !pack && ready;
+  const forms = new Intl.PluralRules('ru');
+  const topics = { one: 'тема', few: 'темы', many: 'тем' };
+  const questions = { one: 'вопрос', few: 'вопроса', many: 'вопросов' };
+  return `<div class="pack-heading">
+      <h2>Вопросы</h2>
+      ${pack ? `<a class="link pack-download" href="${pack.url}" download aria-label="Скачать XLSX «${esc(pack.title)}»">
+        ${icon('download', 17)}Скачать XLSX</a>` : ''}
+    </div>
+    <div class="packs" role="group" aria-label="Готовые пакеты вопросов">
+      ${packs.map((item, index) => {
+        const selected = pack === item;
+        const loaded = selected && ready;
+        return `<button class="pack${loaded ? ' loaded' : ''}" data-action="pack" data-pack="${index + 1}" aria-pressed="${selected}">
+          <span>Пакет ${index + 1}${loaded ? icon('check', 17) : ''}</span>
+          <b>${esc(item.title)}</b>
+        </button>`;
+      }).join('')}
+    </div>
+    <div class="pack-info" aria-live="polite">
+      ${request ? '<p>Загружаем вопросы…</p>' : ''}
+      ${fileError ? `<p class="error" role="alert">${esc(fileError)}</p>` : ''}
+      ${ready ? `<b class="pack-summary">${game.categories.length} ${topics[forms.select(game.categories.length)]} · ${game.total} ${questions[forms.select(game.total)]}</b>
+        <ul class="pack-topics">${game.categories.map(row => `<li>${esc(row.name)}</li>`).join('')}</ul>` : ''}
+    </div>
+    <button id="drop" class="${custom ? 'loaded' : ''}" data-action="file">
+      ${icon(custom ? 'check' : 'upload', 23)}
+      <span><b>${custom ? esc(fileName) : 'Загрузить свой XLSX'}</b>
+        <small>${custom ? 'Нажмите, чтобы заменить файл' : 'или перетащите файл сюда'}</small></span>
+    </button>`;
+}
+
 function lobby(game, state) {
-  const { fileName, fileError, loading } = state;
   return `<main class="lobby">
     <div class="lobby-title"><h1>Игровая комната</h1>
       <button class="subtle" data-action="exit">${icon('leave', 18)}Закрыть комнату</button>
@@ -116,20 +155,12 @@ function lobby(game, state) {
     <section class="panel setup">
       ${invitation(state)}
       <hr>
-      <h2>Вопросы</h2>
-      <button id="drop" class="${game.total && !loading ? 'loaded' : ''}" data-action="file" ${loading ? 'disabled' : ''}>
-        ${icon(game.total && !loading ? 'check' : 'upload', 28)}
-        <b>${loading ? 'Читаем таблицу…' : game.total ? esc(fileName) : 'Загрузить файл XLSX'}</b>
-        <small>${game.total && !loading ? `Категорий — ${game.categories.length} · Вопросов — ${game.total} · Заменить` : 'Выберите файл или перетащите его сюда'}</small>
-      </button>
-      ${fileError ? `<p class="error" role="alert">${esc(fileError)}</p>` : ''}
-      <div class="examples"><a class="link" href="examples/quiz.xlsx" download>${icon('download', 18)}Скачать пример</a>
-      <button class="link" data-action="example" ${loading ? 'disabled' : ''}>Играть с примером</button></div>
+      ${questionPicker(game, state)}
     </section>
     <section class="panel guests">
       <h2>${icon('people', 25)} Игроки <span class="count">${game.online.length}</span></h2>
       ${roster(game, false)}
-      <button class="btn primary" data-action="start" ${game.total && !loading ? '' : 'disabled'}>${icon('play', 20)}Запустить игру</button>
+      <button class="btn primary" data-action="start" ${game.total && !state.request ? '' : 'disabled'}>${icon('play', 20)}Запустить игру</button>
     </section>
   </main>`;
 }

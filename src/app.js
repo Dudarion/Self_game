@@ -2,7 +2,7 @@ import { Game, cleanName } from './game.js?v=7';
 import { createServer, joinServer, makeId, warmConnection } from './network.js?v=4';
 import { connectionInfo } from './connection-info.js';
 import { sound } from './sound.js?v=6';
-import * as view from './views.js?v=7';
+import * as view from './views.js?v=8';
 
 const root = document.querySelector('#app');
 const networkButton = document.createElement('button');
@@ -44,8 +44,10 @@ function render() {
   }
   updateArena = null;
   if (game && lobby) {
+    const focusedPack = document.activeElement?.dataset.pack;
     root.className = 'host';
     root.innerHTML = view.host(game, { ...lobby, muted: form.muted });
+    if (focusedPack) root.querySelectorAll('.pack')[Number(focusedPack) - 1]?.focus({ preventScroll: true });
   } else if (player) {
     root.className = 'controller';
     view.renderRemote(root, player, disconnected);
@@ -115,6 +117,7 @@ function confirmAction(title, text, action, label) {
 
 function leave(error = '', stage = '') {
   clearTimeout(opening);
+  lobby?.request?.abort();
   sound.stop();
   dialog.close();
   client?.close();
@@ -146,6 +149,7 @@ function host() {
   render();
   server = createServer(game, {
     ready(code) {
+      const firstRegistration = !lobby;
       if (!lobby) lobby = { reactions: view.prepareReactions() };
       lobby.code = code;
       lobby.qr = '';
@@ -156,7 +160,8 @@ function host() {
       }).catch(() => notify('QR-код недоступен. Назовите игрокам код комнаты.'));
       lobby.offline = false;
       form.progress = '';
-      render();
+      if (firstRegistration) loadQuestions({ pack: view.packs[0] });
+      else render();
       stayAwake();
     },
     offline(value) {
@@ -220,28 +225,41 @@ function connectPlayer(manualLink) {
   });
 }
 
-async function upload(file) {
-  if (!lobby || lobby.loading || game.phase !== 'lobby') return;
+async function loadQuestions({ pack, file }) {
+  if (!lobby || game.phase !== 'lobby' || (!file && !pack)) return;
+  if (pack && lobby.pack === pack && !lobby.fileError) return;
+
+  // Пока читается новый набор, старую игру запустить нельзя. Файл с диска
+  // может дочитаться после переключения пакета или закрытия комнаты.
   const target = lobby;
-  lobby.loading = true;
-  lobby.fileError = '';
+  target.request?.abort();
+  const request = new AbortController();
+  target.request = request;
+  target.pack = pack;
+  target.fileName = file?.name;
+  target.fileError = '';
+  game.categories = [];
   render();
   try {
     const { readQuiz } = await import('./quiz.js');
-    if (!file) {
-      const response = await fetch('examples/quiz.xlsx');
-      if (!response.ok) throw new Error('Не удалось загрузить пример. Выберите файл с компьютера.');
+    if (request.signal.aborted) return;
+    if (pack) {
+      const response = await fetch(pack.url, { signal: request.signal, cache: 'no-cache' });
+      if (!response.ok) throw new Error('HTTP ' + response.status);
       file = await response.blob();
     }
     const categories = await readQuiz(file);
-    if (target !== lobby) return;
-    game.categories = categories;
-    target.fileName = file.name || 'Пример · quiz.xlsx';
+    if (!request.signal.aborted) game.categories = categories;
   } catch (error) {
-    target.fileError = error.message || 'Ошибка при чтении таблицы.';
+    if (request.signal.aborted) return;
+    target.fileError = pack
+      ? 'Не удалось загрузить пакет. Выберите его ещё раз или загрузите свой файл.'
+      : error.message || 'Ошибка при чтении таблицы.';
   } finally {
-    target.loading = false;
-    if (target === lobby) render();
+    if (!request.signal.aborted) {
+      target.request = null;
+      render();
+    }
   }
 }
 
@@ -329,8 +347,9 @@ const actions = {
     }
   },
   file: () => fileInput.click(),
-  example: () => upload(),
+  pack: button => loadQuestions({ pack: view.packs[Number(button.dataset.pack) - 1] }),
   start() {
+    if (!lobby || lobby.request || !game.total || game.phase !== 'lobby') return;
     sound.unlock();
     game.start();
     advance();
@@ -398,7 +417,7 @@ root.addEventListener('input', ({ target }) => {
 });
 // Поле выбора не пересоздаётся при подключении игроков в лобби.
 fileInput.addEventListener('change', () => {
-  if (fileInput.files[0]) upload(fileInput.files[0]);
+  if (fileInput.files[0]) loadQuestions({ file: fileInput.files[0] });
   fileInput.value = '';
 });
 for (const type of ['dragover', 'dragleave', 'drop']) {
@@ -407,7 +426,7 @@ for (const type of ['dragover', 'dragleave', 'drop']) {
     if (!drop) return;
     event.preventDefault();
     drop.classList.toggle('over', type === 'dragover');
-    if (type === 'drop' && event.dataTransfer.files[0]) upload(event.dataTransfer.files[0]);
+    if (type === 'drop' && event.dataTransfer.files[0]) loadQuestions({ file: event.dataTransfer.files[0] });
   });
 }
 window.addEventListener('resize', scheduleFit);

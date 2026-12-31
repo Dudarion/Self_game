@@ -5,16 +5,25 @@ import { parseQuizRows, readQuiz } from '../src/quiz.js';
 
 const headers = ['Категория', 'Баллы', 'Вопрос', 'Ответ'];
 
-test('тестовая книга открывается как загруженный файл и как Blob', async () => {
-  const contents = await readFile(new URL('../examples/quiz.xlsx', import.meta.url));
-  const board = await readQuiz(new File([contents], 'Вопросы.XLSX'));
-  assert.deepEqual(await readQuiz(new Blob([contents])), board);
-  assert.equal(board.length, 5);
-  for (const { name, questions } of board) {
-    assert.ok(name);
-    assert.deepEqual(questions.map(q => q.points), [100, 200, 300, 400, 500]);
-    assert.ok(questions.every(q => q.text && q.answer));
+test('три пакета содержат 75 разных вопросов с ответами и открываются как File и Blob', async () => {
+  const topics = new Set();
+  const prompts = new Set();
+  for (const filename of ['quiz.xlsx', 'how-it-works.xlsx', 'time-machine.xlsx']) {
+    const contents = await readFile(new URL('../examples/' + filename, import.meta.url));
+    const board = await readQuiz(new File([contents], 'Вопросы.XLSX'));
+    assert.deepEqual(await readQuiz(new Blob([contents])), board);
+    assert.equal(board.length, 5);
+    for (const { name, questions } of board) {
+      topics.add(name);
+      assert.deepEqual(questions.map(q => q.points), [100, 200, 300, 400, 500]);
+      for (const { text, answer } of questions) {
+        assert.ok(text && answer);
+        prompts.add(text);
+      }
+    }
   }
+  assert.equal(topics.size, 15);
+  assert.equal(prompts.size, 75);
 });
 
 test('категории идут в порядке появления, вопросы внутри них сортируются по цене', () => {

@@ -1,8 +1,8 @@
 import { Game, cleanName } from './game.js';
 import { createServer, joinServer, makeId, warmConnection } from './network.js?v=4';
 import { connectionInfo } from './connection-info.js';
-import { sound } from './sound.js?v=4';
-import * as view from './views.js?v=4';
+import { sound } from './sound.js?v=5';
+import * as view from './views.js?v=5';
 
 const root = document.querySelector('#app');
 const networkButton = document.createElement('button');
@@ -115,6 +115,7 @@ function confirmAction(title, text, action, label) {
 
 function leave(error = '', stage = '') {
   clearTimeout(opening);
+  sound.stop();
   dialog.close();
   client?.close();
   server?.close();
@@ -266,7 +267,7 @@ function judge(correct) {
   if (game.phase !== 'judge') return;
   game.judge(correct);
   advance(correct ? 'correct' : 'wrong');
-  lobby.reactions(root.querySelector('.scores'), correct);
+  lobby.reactions(root, correct);
 }
 
 function buzz() {
@@ -351,7 +352,7 @@ const actions = {
     game.responder = null;
     advance('finish');
   },
-  again() { game.reset(); advance(); },
+  again() { sound.stop(); game.reset(); advance(); },
 };
 
 document.addEventListener('click', event => {

@@ -206,6 +206,7 @@ export function prepareReactions() {
       image.alt = '';
       image.decoding = 'async';
       image.fetchPriority = 'low';
+      image.onload = () => image.style.setProperty('--ratio', image.naturalWidth / image.naturalHeight);
       image.src = `assets/${kind}_${number}.webp`;
       return image;
     });
@@ -214,23 +215,32 @@ export function prepareReactions() {
   }
   const correctImage = cycle('correct');
   const wrongImage = cycle('incorrect');
-  return (scores, correct) => {
-    scores.querySelector('.reaction')?.remove();
+  return (root, correct) => {
+    root.querySelector('.reaction')?.remove();
+    const overlay = document.createElement('div');
+    overlay.className = 'reaction' + (correct ? '' : ' mistake');
     const card = document.createElement('figure');
-    card.className = 'reaction' + (correct ? '' : ' mistake');
     const caption = document.createElement('figcaption');
     caption.textContent = correct ? 'Верно!' : 'Неверно!';
     card.append(caption, correct ? correctImage() : wrongImage());
-    scores.append(card);
+    overlay.append(card);
+    root.append(overlay);
     if (!card.animate || matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      setTimeout(() => card.remove(), 2000);
+      setTimeout(() => overlay.remove(), 2000);
       return;
     }
-    const hidden = { transform: 'translateY(calc(100% + 32px))' };
+    // Секунда на выезд, две без движения, секунда на возврат.
+    const timing = { duration: 4000, fill: 'both' };
+    overlay.animate([
+      { opacity: 0 }, { opacity: 1, offset: .15 }, { opacity: 1, offset: .85 }, { opacity: 0 },
+    ], timing);
     const animation = card.animate([
-      hidden, { transform: 'none', offset: 0.1 }, { transform: 'none', offset: 0.9 }, hidden,
-    ], { duration: 2500, fill: 'both' });
-    animation.onfinish = () => card.remove();
+      { transform: 'translateY(100vh)', easing: 'ease-out' },
+      { transform: 'translateY(0)', offset: .25 },
+      { transform: 'translateY(0)', offset: .75, easing: 'ease-in' },
+      { transform: 'translateY(100vh)' },
+    ], timing);
+    animation.onfinish = () => overlay.remove();
   };
 }
 

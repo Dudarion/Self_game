@@ -441,21 +441,28 @@ footer svg { color: #b39afb }
   box-shadow: none;
 }
 .reaction {
-  flex: none;
-  margin: auto 0 0;
-  padding-top: 10px;
-  text-align: center;
-  color: var(--green);
-  font: 750 clamp(16px, 1.6vw, 28px)/1.6 var(--display);
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  background: #07081bd9;
   pointer-events: none;
+  color: var(--green);
 }
 .reaction.mistake { color: #ff738c }
+.reaction figure {
+  margin: 0;
+  text-align: center;
+  font: 800 4.5vh/1.1 var(--display);
+}
 .reaction img {
-  margin: 4px auto 0;
-  max-width: 100%;
-  max-height: 34vh;
-  border: 3px solid currentColor;
-  border-radius: 14px;
+  margin: 1.6vh auto 0;
+  width: min(96vw, calc(88vh * var(--ratio, 1)));
+  height: auto;
+  border: .45vh solid currentColor;
+  border-radius: 2vh;
 }
 .scores h2 { font-size: clamp(17px, 1.5vw, 26px); margin-bottom: 12px }
 .scores h2 svg, .final > svg { color: var(--gold) }

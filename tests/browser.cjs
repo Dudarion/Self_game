@@ -17,13 +17,14 @@ const signalTimeout = 35000;
 const contentTypes = {
   '.js': 'application/javascript', '.html': 'text/html', '.css': 'text/css',
   '.woff2': 'font/woff2', '.png': 'image/png', '.webp': 'image/webp', '.svg': 'image/svg+xml',
+  '.mp3': 'audio/mpeg',
   '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
 };
 const server = http.createServer(async (req, res) => {
   try {
     let file = new URL(req.url, 'http://localhost').pathname.slice(1) || 'index.html';
     const type = contentTypes[path.extname(file)];
-    if (!type || !/^(?:index\.html|style\.css|(?:src|vendor|assets|examples)\/[\w.-]+)$/.test(file)) {
+    if (!type || !/^(?:index\.html|style\.css|assets\/sounds\/\w+\.mp3|(?:src|vendor|assets|examples)\/[\w.-]+)$/.test(file)) {
       return res.writeHead(404).end();
     }
     const data = await readFile(path.join(root, file));
@@ -54,7 +55,18 @@ async function checkReaction(host, image) {
   const picture = host.locator('.reaction img');
   await picture.waitFor({ state: 'visible', timeout: 2000 });
   assert.equal(await picture.getAttribute('src'), 'assets/' + image + '.webp');
-  await picture.evaluate(img => img.decode());
+  const reaction = await picture.evaluate(async img => {
+    await img.decode();
+    const motion = img.closest('figure').getAnimations()[0].effect;
+    return {
+      overlay: img.closest('.reaction').parentElement.id,
+      size: Math.max(img.clientWidth / innerWidth, img.clientHeight / innerHeight),
+      times: motion.getKeyframes().map(k => k.computedOffset * motion.getTiming().duration),
+    };
+  });
+  assert.equal(reaction.overlay, 'app');
+  assert.ok(reaction.size > .83 && reaction.size <= 1);
+  assert.deepEqual(reaction.times, [0, 1000, 3000, 4000]);
 }
 
 async function checkNetworkStatus(page, connected = false) {
@@ -83,6 +95,7 @@ async function checkWelcome(page, mobile) {
   assert.equal(image, mobile ? 'buzzer-small.webp' : 'buzzer.webp');
   const resources = await page.evaluate(() => performance.getEntriesByType('resource').map(e => new URL(e.name).pathname));
   assert.equal(resources.filter(u => u.includes('/assets/buzzer')).length, 1, 'Нужна только одна версия иллюстрации');
+  assert.ok(!resources.some(u => u.endsWith('.mp3')), 'На экране входа звуки не загружаются');
   assert.ok(!resources.some(u => u.includes('/vendor/')), 'Библиотеки комнаты не нужны на стартовой странице');
   await checkNetworkStatus(page);
   await page.locator('#network-status').click().catch(() => assert.fail('Кнопка сетевого статуса недоступна'));
@@ -121,6 +134,7 @@ async function run() {
   const origin = new URL(url).origin;
   const pages = [];
   const errors = [];
+  const soundFiles = new Set();
   const signals = [];
   const received = (p, type, since = 0) => signals.slice(since).some(s => s.page === p && s.type === type);
   let browser, otherBrowser;
@@ -144,6 +158,24 @@ async function run() {
         return (target.origin === origin || allowed) ? route.continue() : route.abort();
       });
       const page = await context.newPage();
+      page.on('response', response => {
+        const path = new URL(response.url()).pathname;
+        if (!path.endsWith('.mp3')) return;
+        if (mobile || !response.ok()) errors.push([label, path, response.status()]);
+        else soundFiles.add(path.split('/').pop());
+      });
+      if (!mobile) {
+        // Считаем вызовы, сохраняя настоящее декодирование и воспроизведение.
+        await page.addInitScript(() => {
+          window.played = 0;
+          const start = AudioBufferSourceNode.prototype.start;
+          AudioBufferSourceNode.prototype.start = function (...args) {
+            const result = start.apply(this, args);
+            if (this.buffer?.duration > 0) window.played++;
+            return result;
+          };
+        });
+      }
       pages.push([label, page]);
       page.setDefaultTimeout(22000);
       page.on('pageerror', e => errors.push([label, e.message]));
@@ -313,7 +345,7 @@ async function run() {
     await click(host, 'correct');
     await checkReaction(host, 'correct_2');
     await score(first, 100);
-    await host.locator('.reaction').waitFor({ state: 'detached', timeout: 4000 });
+    await host.locator('.reaction').waitFor({ state: 'detached', timeout: 6000 });
     await click(host, 'next');
     console.log('F5 rejoin with retained -100 and next +200 passed.');
 
@@ -321,6 +353,9 @@ async function run() {
     await click(host, 'results');
     await status(first, 'Игра завершена');
     await status(second, 'Игра завершена');
+    assert.deepEqual([...soundFiles].sort(), ['buzz.mp3', 'correct.mp3', 'finish.mp3', 'open.mp3', 'wrong.mp3']);
+    await host.waitForFunction(() => window.played === 9, null, { timeout: 5000 });
+    console.log('All five host MP3 cues played. No audio downloads on players.');
     await textIs(host, '.final h1', 'Ничья!');
     assert.deepEqual(await host.locator('.final .roster strong').allTextContents(), ['100', '100']);
     await click(host, 'exit');

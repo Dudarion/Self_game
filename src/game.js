@@ -74,7 +74,7 @@ export class Game {
 
   buzz(id, turn) {
     // Проверка и блокировка выполняются синхронно. Запоздалое нажатие
-    // не должно выигрывать после штрафа или на следующем вопросе.
+    // не должно выигрывать после передачи хода или на следующем вопросе.
     if (turn !== this.turn || !this.canBuzz(id)) return false;
     this.responder = this.players.get(id);
     this.phase = 'judge';
@@ -84,14 +84,18 @@ export class Game {
   judge(correct) {
     if (this.phase !== 'judge') return;
     this.responder.score += (correct ? 1 : -1) * this.current.points;
-    if (correct) {
-      this.phase = 'reveal';
-    } else {
-      this.tried.add(this.responder.id);
-      this.responder = null;
-      this.turn++;
-      this.phase = this.online.some(p => !this.tried.has(p.id)) ? 'open' : 'reveal';
-    }
+    if (correct) this.phase = 'reveal';
+    else this.pass();
+  }
+
+  // И после ошибки, и при отсутствии ответа попытка игрока использована.
+  pass() {
+    if (this.phase !== 'judge') return false;
+    this.tried.add(this.responder.id);
+    this.responder = null;
+    this.turn++;
+    this.phase = this.online.some(p => !this.tried.has(p.id)) ? 'open' : 'reveal';
+    return true;
   }
 
   reveal() {

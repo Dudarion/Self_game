@@ -1,4 +1,4 @@
-import { icon } from './icons.js';
+import { icon } from './icons.js?v=6';
 
 export function esc(text) {
   return String(text).replaceAll('&', '&amp;').replaceAll('<', '&lt;')
@@ -64,7 +64,7 @@ export const help = `${closeButton}<h2>Как играть</h2>
     <li><b>Ведущий создаёт сервер</b>Загрузите файл XLSX или откройте пример. Оставьте вкладку открытой до конца игры.</li>
     <li><b>Игроки подключаются</b>Сканируйте QR-код или введите код комнаты и своё имя. Нажмите «Подключиться».</li>
     <li><b>Кто быстрее?</b>Ведущий открывает вопрос. Жмите «Ответить» на телефоне. Кто первым успел, отвечает вслух.</li>
-    <li><b>Счёт решает</b>За верный ответ прибавляется стоимость вопроса. За ошибку она вычитается, а остальные могут попробовать ещё раз. Побеждает игрок с наибольшим счётом.</li>
+    <li><b>Счёт решает</b>За верный ответ прибавляется стоимость вопроса, за ошибку она вычитается. Кнопка «Нет ответа» передаёт ход остальным без штрафа. Побеждает игрок с наибольшим счётом.</li>
   </ol>
   <a class="link" href="examples/quiz.xlsx" download>${icon('download', 18)}Скачать пример XLSX</a>`;
 
@@ -160,6 +160,7 @@ function question(game) {
       <div class="verdict">
         <button class="correct" data-action="correct" aria-label="Верно, плюс ${points}">${icon('check', 35)} +${points}</button>
         <button class="wrong" data-action="wrong" aria-label="Неверно, минус ${points}">${icon('close', 35)} −${points}</button>
+        <button class="no-answer" data-action="noAnswer" title="Передать ход без изменения счёта">${icon('clock', 32)} Нет ответа</button>
       </div>`;
   }
   if (phase === 'reveal') {

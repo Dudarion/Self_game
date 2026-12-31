@@ -1,5 +1,5 @@
 // Ведущий загружает сигналы в лобби. Пульты не запрашивают MP3.
-const names = ['open', 'buzz', 'correct', 'wrong', 'finish'];
+const names = ['open', 'buzz', 'correct', 'wrong', 'no_answer', 'finish'];
 const clips = new Map();
 let context, current;
 let generation = 0;

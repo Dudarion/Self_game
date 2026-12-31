@@ -1,8 +1,8 @@
-import { Game, cleanName } from './game.js';
+import { Game, cleanName } from './game.js?v=6';
 import { createServer, joinServer, makeId, warmConnection } from './network.js?v=4';
 import { connectionInfo } from './connection-info.js';
-import { sound } from './sound.js?v=5';
-import * as view from './views.js?v=5';
+import { sound } from './sound.js?v=6';
+import * as view from './views.js?v=6';
 
 const root = document.querySelector('#app');
 const networkButton = document.createElement('button');
@@ -336,6 +336,11 @@ const actions = {
   buzz,
   correct: () => judge(true),
   wrong: () => judge(false),
+  noAnswer() {
+    if (!game.pass()) return;
+    root.querySelector('.reaction')?.remove();
+    advance('no_answer');
+  },
   reveal() { game.reveal(); advance(); },
   next() {
     root.querySelector('.reaction')?.remove();

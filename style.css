@@ -532,19 +532,27 @@ footer svg { color: #b39afb }
 }
 .responding small { display: block; font-size: .6em; color: #c4c6ff; font-weight: 600 }
 .result { color: var(--green) }
-.verdict { gap: clamp(9px, 1.4vw, 24px) }
+.verdict { gap: clamp(9px, 1.4vw, 24px); flex: none }
 .verdict button {
   border-radius: 16px;
   justify-content: center;
+  white-space: nowrap;
   gap: 8px;
   padding: 0 1.5vw;
   height: clamp(60px, 9.5vh, 110px);
   font-size: clamp(18px, 2vw, 40px);
   font-weight: 800;
 }
-.verdict svg { stroke-width: 3 }
+.verdict svg { width: clamp(24px, 2.5vw, 36px); height: auto; stroke-width: 3 }
 .correct { background: #25da96; color: #062c2d; box-shadow: 0 4px #0c967c }
 .wrong { background: #ee3857; box-shadow: 0 4px #ac1644 }
+.no-answer { background: var(--gold); color: #322506; box-shadow: 0 4px #c28919 }
+.no-answer svg { stroke-width: 2.2 }
+@container (max-width: 610px) {
+  .judge .actions { flex-direction: column; align-items: flex-start }
+  .verdict { align-self: stretch }
+  .verdict button { flex: 1 0 auto; padding: 0 8px; gap: 5px; font-size: 16px }
+}
 .final { margin: auto auto 6vh; width: min(100%, 560px); padding: 30px; text-align: center }
 .final > svg, .final .link { margin: 0 auto }
 .final h1 { margin: 14px auto 6px }

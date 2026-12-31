@@ -28,8 +28,9 @@ function directLink(pc, channel) {
   };
 }
 
-// Собираем адреса в одно описание, чтобы для соединения хватило двух сообщений.
-async function describe(remote, onChannel, lifetime, iceServers) {
+// Ручным кодам нужен законченный SDP. По MQTT можно начать подключение
+// сразу и передать остальные ICE-кандидаты по мере обнаружения.
+async function describe(remote, onChannel, lifetime, iceServers, trickle) {
   const pc = new RTCPeerConnection({ iceServers });
   const close = () => {
     clearTimeout(deadline);
@@ -57,7 +58,7 @@ async function describe(remote, onChannel, lifetime, iceServers) {
       attach(pc.createDataChannel('game'));
     }
     await pc.setLocalDescription(remote ? await pc.createAnswer() : await pc.createOffer());
-    if (pc.iceGatheringState !== 'complete') {
+    if (!trickle && pc.iceGatheringState !== 'complete') {
       await new Promise(resolve => {
         const timeout = setTimeout(resolve, 1800);
         pc.onicegatheringstatechange = () => {
@@ -81,11 +82,11 @@ async function describe(remote, onChannel, lifetime, iceServers) {
   }
 }
 
-export function makeOffer(onChannel, lifetime = 22000, iceServers = []) {
-  return describe(null, onChannel, lifetime, iceServers);
+export function makeOffer(onChannel, lifetime = 22000, iceServers = [], { trickle = false } = {}) {
+  return describe(null, onChannel, lifetime, iceServers, trickle);
 }
 
-export function makeAnswer(sdp, onChannel, lifetime = 22000, iceServers = []) {
+export function makeAnswer(sdp, onChannel, lifetime = 22000, iceServers = [], { trickle = false } = {}) {
   if (!sdp) throw new Error('Пустое приглашение');
-  return describe(sdp, onChannel, lifetime, iceServers);
+  return describe(sdp, onChannel, lifetime, iceServers, trickle);
 }

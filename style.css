@@ -368,6 +368,8 @@ footer svg { color: #b39afb }
 }
 .playing .top { min-height: clamp(68px, 10.5vh, 100px); max-width: none }
 .playing nav { gap: 12px }
+.slot { display: contents }
+.board[hidden] { display: none }
 .arena {
   min-height: 0;
   display: grid;
@@ -416,6 +418,8 @@ footer svg { color: #b39afb }
   letter-spacing: -.025em;
 }
 .board button {
+  container-type: size;
+  transition: none;
   background: linear-gradient(150deg, #365ff1, #243cae 86%);
   color: #ffdf51;
   font: 760 3vw/1.25 var(--display);
@@ -423,12 +427,36 @@ footer svg { color: #b39afb }
   text-shadow: 0 3px 1px #0e2166;
   letter-spacing: -.02em;
 }
+.board button span { font-size: min(1em, calc(97cqw / var(--digits)), 68cqh) }
+.board button:active { transform: none }
 .board .used {
   background: #171a39;
   box-shadow: inset 0 2px 6px #0001;
   border-color: #ffffff06;
 }
-.scores { padding: clamp(12px, 1.5vw, 28px); border-radius: var(--tile-radius, 17px) }
+.scores {
+  padding: clamp(12px, 1.5vw, 28px);
+  border-radius: 17px;
+  overflow: hidden;
+  box-shadow: none;
+}
+.reaction {
+  flex: none;
+  margin: auto 0 0;
+  padding-top: 10px;
+  text-align: center;
+  color: var(--green);
+  font: 750 clamp(16px, 1.6vw, 28px)/1.6 var(--display);
+  pointer-events: none;
+}
+.reaction.mistake { color: #ff738c }
+.reaction img {
+  margin: 4px auto 0;
+  max-width: 100%;
+  max-height: 34vh;
+  border: 3px solid currentColor;
+  border-radius: 14px;
+}
 .scores h2 { font-size: clamp(17px, 1.5vw, 26px); margin-bottom: 12px }
 .scores h2 svg, .final > svg { color: var(--gold) }
 .scores .roster li { gap: .75vw; padding: 1.3vh 4px; font-size: clamp(15px, 1.3vw, 25px) }
@@ -518,6 +546,11 @@ footer svg { color: #b39afb }
 .final .btn { width: 100%; margin-bottom: 24px }
 
 /* Пульт игрока */
+#app.controller, #app.controller * {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
 .remote {
   position: relative;
   flex: 1;
@@ -536,8 +569,6 @@ footer svg { color: #b39afb }
 .remote span, .remote p { color: #cac6df; font-size: 17px }
 .remote p { font-weight: 750; font-size: 20px }
 #buzzer {
-  user-select: none;
-  -webkit-user-select: none;
   touch-action: none;
   font: 750 clamp(20px, 6.5vw, 36px) var(--display);
   margin: clamp(36px, 7vh, 70px) auto;
@@ -563,7 +594,10 @@ footer svg { color: #b39afb }
   .icon:hover, .subtle:hover { background: #ffffff19 }
   .link:hover, .help:hover { color: white }
   .btn:enabled:hover, .verdict button:hover { filter: brightness(1.09); transform: translateY(-2px) }
-  .board button:hover { filter: brightness(1.24); transform: scale(1.035); z-index: 1 }
+  .board button:hover {
+    background: linear-gradient(150deg, #517bff, #3858df 86%);
+    border-color: #aac3ff;
+  }
   #drop:hover { background: #7844ff24 }
 }
 

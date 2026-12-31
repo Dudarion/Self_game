@@ -50,9 +50,9 @@ export function home({ muted, name, code, progress, error }) {
 
 export const networkHelp = `${closeButton}<h2>Подключение</h2>
   <p class="network-summary"></p>
-  <p>Браузер может скрыть локальный IP. Сравните адрес и маску сети на компьютере и телефоне.</p>
+  <p>Если сетей несколько, браузер выбирает маршрут отдельно для каждого игрока. После подключения на пульте видны адреса этого соединения, если браузер их раскрывает.</p>
   <ul class="steps">
-    <li><b>Windows</b>Введите <code>ipconfig</code> в командной строке. Найдите IPv4 и маску у адаптера Wi-Fi.</li>
+    <li><b>Windows</b>Введите <code>ipconfig</code> в командной строке. Найдите IPv4 и маску у адаптера Wi-Fi или Ethernet, который подключён к роутеру.</li>
     <li><b>Android и iPhone</b>Откройте настройки Wi-Fi и сведения о подключённой сети.</li>
   </ul>
   <p>При маске 255.255.255.0 первые три числа должны совпадать. Если ведущий ответил, а связь не установилась, проверьте изоляцию устройств в сети Wi-Fi.</p>
@@ -141,7 +141,7 @@ function board(game) {
       ${Array.from({ length: count }, (_, j) => {
         const q = row.questions[j];
         if (!q || game.used.has(q)) return '<div class="used"></div>';
-        return `<button data-action="question" data-row="${i}" data-col="${j}" aria-label="${esc(row.name)}, ${q.points}"><span>${q.points}</span></button>`;
+        return `<button data-action="question" data-row="${i}" data-col="${j}" aria-label="${esc(row.name)}, ${q.points}"><span style="--digits:${String(q.points).length}">${q.points}</span></button>`;
       }).join('')}`).join('')}
   </div>`;
 }
@@ -186,23 +186,82 @@ function final(game) {
   </main>`;
 }
 
-export function host(game, state) {
-  const playing = !['lobby', 'final'].includes(game.phase);
+function hostHeader(state, playing) {
   const controls = playing ? `
     <button class="subtle" data-action="invite">${icon('people', 19)}${state.code}</button>
     <button class="subtle" data-action="finish">Завершить</button>` : '';
-  let body;
-  if (game.phase === 'lobby') body = lobby(game, state);
-  else if (game.phase === 'final') body = final(game);
-  else body = `<main class="arena">
-    <div class="stage">${game.phase === 'board' ? board(game) : question(game)}</div>
-    <aside class="panel scores"><h2>${icon('cup')}Счёт</h2>${roster(game, true)}</aside>
-  </main>`;
   const warning = state.offline ? '<div class="warning" role="status">Сервисы поиска комнаты недоступны. <button data-action="manual">Подключить игрока вручную</button></div>' : '';
-  return header(state.muted, controls, playing) + warning + body;
+  return header(state.muted, controls, playing) + warning;
 }
 
-export function remote(player, offline) {
+export function host(game, state) {
+  return hostHeader(state, false) + (game.phase === 'lobby' ? lobby(game, state) : final(game));
+}
+
+// Загружаем картинки только у ведущего, пока игроки входят в комнату.
+export function prepareReactions() {
+  function cycle(kind) {
+    const images = [1, 2, 3].map(number => {
+      const image = new Image();
+      image.alt = '';
+      image.decoding = 'async';
+      image.fetchPriority = 'low';
+      image.src = `assets/${kind}_${number}.webp`;
+      return image;
+    });
+    let index = 0;
+    return () => images[index++ % images.length];
+  }
+  const correctImage = cycle('correct');
+  const wrongImage = cycle('incorrect');
+  return (scores, correct) => {
+    scores.querySelector('.reaction')?.remove();
+    const card = document.createElement('figure');
+    card.className = 'reaction' + (correct ? '' : ' mistake');
+    const caption = document.createElement('figcaption');
+    caption.textContent = correct ? 'Верно!' : 'Неверно!';
+    card.append(caption, correct ? correctImage() : wrongImage());
+    scores.append(card);
+    if (!card.animate || matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      setTimeout(() => card.remove(), 2000);
+      return;
+    }
+    const hidden = { transform: 'translateY(calc(100% + 32px))' };
+    const animation = card.animate([
+      hidden, { transform: 'none', offset: 0.1 }, { transform: 'none', offset: 0.9 }, hidden,
+    ], { duration: 2500, fill: 'both' });
+    animation.onfinish = () => card.remove();
+  };
+}
+
+// Сохраняем сетку до конца партии. Изменения счёта и подключения игроков
+// не должны сбрасывать анимацию вопроса или пересоздавать кнопки.
+export function createArena(root, game) {
+  root.innerHTML = `<div class="slot"></div>
+    <main class="arena">
+      <div class="stage">${board(game)}<div class="slot"></div></div>
+      <aside class="panel scores"><h2>${icon('cup')}Счёт</h2><div class="slot"></div></aside>
+    </main>`;
+  const grid = root.querySelector('.board');
+  const [top, panel, scores] = Array.from(root.querySelectorAll('.slot'), node => {
+    let previous = '';
+    return html => {
+      if (previous === html) return false;
+      node.innerHTML = html;
+      previous = html;
+      return true;
+    };
+  });
+  return state => {
+    const headerChanged = top(hostHeader(state, true));
+    scores(roster(game, true));
+    const showQuestion = game.phase !== 'board';
+    if (grid.hidden !== showQuestion) grid.hidden = showQuestion;
+    return panel(showQuestion ? question(game) : '') || headerChanged;
+  };
+}
+
+export function renderRemote(root, player, offline) {
   const status = {
     lobby: 'Ждём начала игры',
     opening: 'Открываем вопрос…',
@@ -212,11 +271,16 @@ export function remote(player, offline) {
     reveal: player.selected ? 'Верно!' : 'Вопрос закрыт',
     final: 'Игра завершена',
   };
-  return `<main class="remote">
-    <button class="icon exit" data-action="exit" aria-label="Выйти из комнаты">${icon('leave')}</button>
-    <h1>${esc(player.name)}</h1>
-    <strong>${esc(player.score)}</strong><span>Ваш счёт</span>
-    <button id="buzzer" data-action="buzz" ${player.enabled && !offline ? '' : 'disabled'}>Ответить</button>
-    <p role="status">${offline ? 'Восстанавливаем связь…' : esc(status[player.phase])}</p>
-  </main>`;
+  if (!root.querySelector('.remote')) {
+    root.innerHTML = `<main class="remote">
+      <button class="icon exit" data-action="exit" aria-label="Выйти из комнаты">${icon('leave')}</button>
+      <h1>${esc(player.name)}</h1>
+      <strong></strong><span>Ваш счёт</span>
+      <button id="buzzer" data-action="buzz">Ответить</button>
+      <p role="status"></p>
+    </main>`;
+  }
+  root.querySelector('.remote strong').textContent = player.score;
+  root.querySelector('#buzzer').disabled = offline || !player.enabled;
+  root.querySelector('.remote p').textContent = offline ? 'Восстанавливаем связь…' : status[player.phase];
 }

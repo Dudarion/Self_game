@@ -50,6 +50,13 @@ async function textIs(page, selector, value) {
 const status = (p, value) => textIs(p, '.remote p', value);
 const score = (p, value) => textIs(p, '.remote strong', String(value));
 
+async function checkReaction(host, image) {
+  const picture = host.locator('.reaction img');
+  await picture.waitFor({ state: 'visible', timeout: 2000 });
+  assert.equal(await picture.getAttribute('src'), 'assets/' + image + '.webp');
+  await picture.evaluate(img => img.decode());
+}
+
 async function checkNetworkStatus(page, connected = false) {
   // Проверяем подписи в браузере, сам адрес не нужен даже при ошибке теста.
   await page.waitForFunction(player => {
@@ -243,6 +250,11 @@ async function run() {
     await textIs(host, '.count', '2');
     await status(first, 'Ждём начала игры');
     await status(second, 'Ждём начала игры');
+    const buzzer = await first.locator('#buzzer').elementHandle();
+    assert.equal(await first.locator('.remote h1').evaluate(el => getComputedStyle(el).userSelect), 'none');
+    assert.equal(await buzzer.evaluate(el => el.dispatchEvent(
+      new Event('contextmenu', { cancelable: true, bubbles: true })
+    )), false);
     assert.equal(await first.isDisabled('#buzzer'), true);
     assert.equal(await second.isDisabled('#buzzer'), true);
     console.log('Two players joined through code and invitation link.');
@@ -251,6 +263,7 @@ async function run() {
     await visible(host, '.board');
     await checkNetworkStatus(host);
     assert.equal(await action(host, 'question').count(), 25);
+    const grid = await host.locator('.board').elementHandle();
     await status(first, 'Ведущий выбирает вопрос');
     await action(host, 'question').first().click();
     await status(first, 'Открываем вопрос…');
@@ -262,9 +275,11 @@ async function run() {
     await first.locator('#buzzer').tap();
     await textIs(host, '.roster .selected .player-name', 'Саша');
     await status(first, 'Вы отвечаете!');
+    assert.ok(await buzzer.evaluate(el => el === document.querySelector('#buzzer')));
     await status(second, 'Отвечает другой игрок');
     assert.equal(await second.isDisabled('#buzzer'), true);
     await click(host, 'wrong');
+    await checkReaction(host, 'incorrect_1');
     await score(first, -100);
     await status(first, 'Ждём следующего вопроса');
     assert.equal(await first.isDisabled('#buzzer'), true);
@@ -272,11 +287,14 @@ async function run() {
     await second.locator('#buzzer').tap();
     await textIs(host, '.roster .selected .player-name', 'Оля');
     await click(host, 'correct');
+    await checkReaction(host, 'correct_1');
     await score(second, 100);
     await status(second, 'Верно!');
     await visible(host, '.prompt .answer');
     await click(host, 'next');
     await visible(host, '.board');
+    assert.ok(await grid.evaluate(el => el === document.querySelector('.board')));
+    assert.equal(await host.locator('.reaction').count(), 0);
     await status(first, 'Ведущий выбирает вопрос');
     assert.equal(await action(host, 'question').count(), 24);
     assert.deepEqual(await host.locator('.roster strong').allTextContents(), ['100', '-100']);
@@ -293,7 +311,9 @@ async function run() {
     await first.locator('#buzzer').tap();
     await textIs(host, '.roster .selected .player-name', 'Саша');
     await click(host, 'correct');
+    await checkReaction(host, 'correct_2');
     await score(first, 100);
+    await host.locator('.reaction').waitFor({ state: 'detached', timeout: 4000 });
     await click(host, 'next');
     console.log('F5 rejoin with retained -100 and next +200 passed.');
 

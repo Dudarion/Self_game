@@ -1,8 +1,8 @@
 import { Game, cleanName } from './game.js';
-import { createServer, joinServer, makeId } from './network.js?v=3';
+import { createServer, joinServer, makeId, warmConnection } from './network.js?v=4';
 import { connectionInfo } from './connection-info.js';
-import { sound } from './sound.js';
-import * as view from './views.js?v=3';
+import { sound } from './sound.js?v=4';
+import * as view from './views.js?v=4';
 
 const root = document.querySelector('#app');
 const networkButton = document.createElement('button');
@@ -17,6 +17,7 @@ const fileInput = document.querySelector('#file');
 const room = new URLSearchParams(location.search).get('room');
 const form = { name: '', code: /^\d{6}$/.test(room) ? room : '', muted: false };
 let game, server, client, player, lobby, opening, toastTimer, screenLock;
+let updateArena, fitFrame;
 let disconnected = false;
 
 function stored(key, value) {
@@ -32,33 +33,58 @@ form.muted = stored('muted') === 'true';
 if (form.muted) sound.setMuted(true);
 
 function render() {
+  if (game && lobby && !['lobby', 'final'].includes(game.phase)) {
+    if (!updateArena) {
+      root.className = 'playing';
+      updateArena = view.createArena(root, game);
+      root.append(networkButton);
+    }
+    if (updateArena({ ...lobby, muted: form.muted })) scheduleFit();
+    return;
+  }
+  updateArena = null;
   if (game && lobby) {
-    root.className = ['lobby', 'final'].includes(game.phase) ? 'host' : 'playing';
+    root.className = 'host';
     root.innerHTML = view.host(game, { ...lobby, muted: form.muted });
   } else if (player) {
     root.className = 'controller';
-    root.innerHTML = view.remote(player, disconnected);
+    view.renderRemote(root, player, disconnected);
   } else {
     root.className = 'home';
     root.innerHTML = view.home(form);
   }
-  root.append(networkButton);
-  if (game && lobby) fitText();
+  if (networkButton.parentNode !== root) root.append(networkButton);
 }
 
-// Вопросы и названия произвольной длины масштабируем по доступному месту.
+function scheduleFit() {
+  if (updateArena && !fitFrame) fitFrame = requestAnimationFrame(fitText);
+}
+
+// Размеры чисел задаёт CSS. Для длинного текста читаем размеры всей
+// группы до изменения стилей, чтобы не пересчитывать макет для каждой ячейки.
 function fitText() {
-  for (const element of root.querySelectorAll('.board span, .prompt')) {
-    element.style.fontSize = '';
-    let size = parseFloat(getComputedStyle(element).fontSize);
-    const box = element.parentElement;
-    while (size > 12 && (element.scrollHeight > box.clientHeight - 10 ||
-      element.scrollWidth > box.clientWidth - 8 ||
-      (element.classList.contains('prompt') && element.scrollHeight > element.clientHeight + 1))) {
-      size = Math.max(12, size - 2);
-      element.style.fontSize = size + 'px';
+  fitFrame = null;
+  const elements = [...root.querySelectorAll('.board:not([hidden]) .category span, .prompt')];
+  for (const el of elements) el.style.fontSize = '';
+  const overflows = el => el.classList.contains('prompt')
+    ? el.scrollHeight > el.clientHeight + 1
+    : el.scrollHeight > el.parentElement.clientHeight - 6 || el.scrollWidth > el.parentElement.clientWidth - 8;
+  const targets = elements.filter(overflows).map(el => ({
+    el, min: el.classList.contains('prompt') ? 12 : 8, max: Math.ceil(parseFloat(getComputedStyle(el).fontSize)),
+  }));
+  let pending = targets;
+  while (pending.length) {
+    for (const item of pending) {
+      item.size = Math.floor((item.min + item.max) / 2);
+      item.el.style.fontSize = item.size + 'px';
     }
+    for (const item of pending) {
+      if (overflows(item.el)) item.max = item.size;
+      else item.min = item.size;
+    }
+    pending = pending.filter(item => item.max - item.min > 1);
   }
+  for (const item of targets) item.el.style.fontSize = item.min + 'px';
 }
 
 async function stayAwake() {
@@ -119,7 +145,7 @@ function host() {
   render();
   server = createServer(game, {
     ready(code) {
-      if (!lobby) lobby = {};
+      if (!lobby) lobby = { reactions: view.prepareReactions() };
       lobby.code = code;
       lobby.qr = '';
       view.makeQR(code).then(qr => {
@@ -157,7 +183,7 @@ async function join() {
   render();
   if (location.hash.startsWith('#direct=') && room === form.code) {
     try {
-      const { showManualPlayer } = await import('./manual.js?v=3');
+      const { showManualPlayer } = await import('./manual.js?v=4');
       if (form.progress === 'join') {
         showManualPlayer(dialog, location.hash.slice('#direct='.length), connectPlayer, () => leave());
       }
@@ -219,20 +245,28 @@ function selectQuestion(button) {
   if (!game.select(button.dataset.row, button.dataset.col)) return;
   const tile = button.getBoundingClientRect();
   const area = button.closest('.stage').getBoundingClientRect();
+  button.outerHTML = '<div class="used"></div>';
   advance('open');
   const panel = root.querySelector('.question');
   if (panel.animate && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
     const x = tile.x - area.x;
     const y = tile.y - area.y;
     panel.animate([
-      { transform: `translate(${x}px, ${y}px) scale(${tile.width / area.width}, ${tile.height / area.height})`, filter: 'brightness(2)' },
-      { transform: 'none', filter: 'brightness(1)' },
+      { transform: `translate(${x}px, ${y}px) scale(${tile.width / area.width}, ${tile.height / area.height})` },
+      { transform: 'none' },
     ], { duration: 600, easing: 'cubic-bezier(.16,.76,.24,1)' });
   }
   opening = setTimeout(() => {
     game.open();
     advance();
   }, 850);
+}
+
+function judge(correct) {
+  if (game.phase !== 'judge') return;
+  game.judge(correct);
+  advance(correct ? 'correct' : 'wrong');
+  lobby.reactions(root.querySelector('.scores'), correct);
 }
 
 function buzz() {
@@ -275,7 +309,7 @@ const actions = {
   invite: () => show(view.closeButton + view.invitation(lobby)),
   async manual() {
     try {
-      const { showManualHost } = await import('./manual.js?v=3');
+      const { showManualHost } = await import('./manual.js?v=4');
       if (server) showManualHost(dialog, lobby.code, server.accept);
     } catch { notify('Не удалось загрузить прямое подключение. Обновите страницу.'); }
   },
@@ -299,10 +333,14 @@ const actions = {
   },
   question: selectQuestion,
   buzz,
-  correct() { game.judge(true); advance('correct'); },
-  wrong() { game.judge(false); advance('wrong'); },
+  correct: () => judge(true),
+  wrong: () => judge(false),
   reveal() { game.reveal(); advance(); },
-  next() { game.next(); advance(game.phase === 'final' ? 'finish' : ''); },
+  next() {
+    root.querySelector('.reaction')?.remove();
+    game.next();
+    advance(game.phase === 'final' ? 'finish' : '');
+  },
   finish() {
     confirmAction('Завершить игру?', 'Покажем итоговые баллы всех участников.', 'results', 'Завершить');
   },
@@ -324,7 +362,18 @@ document.addEventListener('click', event => {
 });
 // Учитываем начало касания, не дожидаясь отпускания пальца.
 root.addEventListener('pointerdown', event => {
-  if (event.target.closest('#buzzer') && event.button === 0) buzz();
+  if (event.target.closest('#buzzer') && event.button === 0) {
+    event.preventDefault();
+    buzz();
+  }
+});
+for (const type of ['selectstart', 'contextmenu']) {
+  root.addEventListener(type, event => {
+    if (player) event.preventDefault();
+  });
+}
+root.addEventListener('focusin', event => {
+  if (event.target.matches('#join input') && !location.hash.startsWith('#direct=')) warmConnection();
 });
 root.addEventListener('submit', event => {
   event.preventDefault();
@@ -348,8 +397,8 @@ for (const type of ['dragover', 'dragleave', 'drop']) {
     if (type === 'drop' && event.dataTransfer.files[0]) upload(event.dataTransfer.files[0]);
   });
 }
-window.addEventListener('resize', fitText);
-document.fonts.ready.then(fitText);
+window.addEventListener('resize', scheduleFit);
+document.fonts.ready.then(scheduleFit);
 document.addEventListener('fullscreenchange', () => { if (game) render(); });
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden) {

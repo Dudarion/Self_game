@@ -4,6 +4,20 @@ const roomId = code => 'svoya-igra-v2-' + code;
 const connectionError = 'Не удалось подключиться. Проверьте код и общую сеть Wi-Fi. Если код верный, попросите ведущего нажать «Подключить вручную».';
 const pulse = 4000;
 
+// Загружаем только файлы сайта. Выполнение библиотек и открытие соединений
+// откладываем до явного входа в комнату или создания сервера.
+let warmed = false;
+export function warmConnection() {
+  if (warmed) return;
+  warmed = true;
+  for (const path of ['../vendor/peerjs.min.js', './rendezvous.js?v=4', '../vendor/paho-mqtt.js', './direct.js?v=4']) {
+    const preload = document.createElement('link');
+    preload.rel = 'modulepreload';
+    preload.href = new URL(path, import.meta.url).href;
+    document.head.append(preload);
+  }
+}
+
 export function makeId() {
   const values = crypto.getRandomValues(new Uint8Array(16));
   return Array.from(values, n => n.toString(16).padStart(2, '0')).join('');
@@ -108,7 +122,7 @@ export function createServer(game, events) {
     events.ready(code);
     status();
 
-    import('./rendezvous.js?v=3').then(({ watchRoom }) =>
+    import('./rendezvous.js?v=4').then(({ watchRoom }) =>
       watchRoom(signal, code, iceServers, accept, online => {
         if (signal.aborted) return;
         backupOnline = online;
@@ -277,32 +291,24 @@ export function joinServer({ code, id, name, manualLink }, events) {
     }
     if (manualLink) return attach(manualLink);
 
-    let started = false;
-    function backup() {
-      if (signal.aborted || started) return;
-      started = true;
-      import('./rendezvous.js?v=3').then(({ dialRoom }) => {
-        if (!signal.aborted) return dialRoom(signal, code, iceServers, attach, watch);
-      }).catch(() => { /* Основной канал может ещё открыться. */ });
-    }
-    const timer = setTimeout(backup, 2200);
-    signal.addEventListener('abort', () => clearTimeout(timer), { once: true });
+    // У каждого способа поиска свой сетевой маршрут и свои таймауты.
+    // Запускаем оба сразу, а attach отменит проигравшую попытку.
+    import('./rendezvous.js?v=4').then(({ dialRoom }) => {
+      if (!signal.aborted) return dialRoom(signal, code, iceServers, attach, watch);
+    }).catch(() => { /* PeerJS продолжает подключение. */ });
     import('../vendor/peerjs.min.js').then(() => {
       if (signal.aborted) return;
       const current = new window.Peer('remote-' + makeId(), peerOptions);
       peer = current;
-      current.on('error', backup);
       current.on('connection', other => other.close());
       current.on('open', () => {
         if (signal.aborted) return;
         const channel = current.connect(roomId(code), { reliable: true, serialization: 'json' });
-        if (!channel) return backup();
+        if (!channel) return;
         watch(channel.peerConnection);
         channel.on('open', () => attach(channel, true));
-        channel.on('error', backup);
-        channel.on('close', backup);
       });
-    }).catch(backup);
+    }).catch(() => { /* MQTT продолжает подключение. */ });
   }
 
   connect();

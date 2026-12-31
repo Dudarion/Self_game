@@ -1,8 +1,7 @@
 import '../vendor/paho-mqtt.js';
-import { makeOffer, makeAnswer } from './direct.js?v=3';
+import { makeOffer, makeAnswer } from './direct.js?v=4';
 
-// Брокеры независимы. Ведущий слушает оба, а пульт обращается к ним,
-// только если PeerJS не установил прямое соединение достаточно быстро.
+// Брокеры независимы. Для связи достаточно одного общего брокера.
 const brokers = ['wss://broker.emqx.io:8084/mqtt', 'wss://broker.hivemq.com:8884/mqtt'];
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
@@ -94,6 +93,58 @@ function subscribe(signal, keys, suffix, receive, status) {
   return publish;
 }
 
+// MQTT работает без гарантии доставки, сразу по двум маршрутам. Первый пакет
+// содержит SDP, каждый следующий повторяет его и все поздние ICE-кандидаты.
+// Поэтому потеря или перестановка пакетов не требует нового соединения.
+function exchange(signal, keys, id, pc, send) {
+  const seen = new Set();
+  const candidates = [];
+  let sdp, bytes, timer;
+  const active = () => !signal.aborted && !['connected', 'failed', 'closed'].includes(pc.connectionState);
+
+  function repeat() {
+    if (active() && bytes) send(bytes);
+  }
+  function schedule() {
+    if (timer || !active()) return;
+    // Собираем близкие события интерфейсов в один пакет, не ждём ответа STUN.
+    timer = setTimeout(async () => {
+      timer = null;
+      if (!active()) return;
+      sdp ??= pc.localDescription.sdp;
+      const count = candidates.length;
+      const next = await keys.seal({ id, sdp, trickle: true, candidates }).catch(() => null);
+      if (!next) return;
+      if (count !== candidates.length) return;
+      bytes = next;
+      repeat();
+    }, 25);
+  }
+  if (pc.iceGatheringState !== 'complete') {
+    pc.onicecandidate = ({ candidate }) => {
+      if (!candidate || !active()) {
+        pc.onicecandidate = null;
+        return;
+      }
+      if (!sdp || !candidate.candidate) return;
+      candidates.push(candidate.toJSON());
+      schedule();
+    };
+  }
+  schedule();
+
+  function receive(packet) {
+    if (!active() || !Array.isArray(packet.candidates)) return;
+    for (const candidate of packet.candidates) {
+      const line = candidate?.candidate;
+      if (typeof line !== 'string' || seen.has(line) || seen.size >= 64) continue;
+      seen.add(line);
+      pc.addIceCandidate(candidate).catch(() => { /* Другие маршруты ещё проверяются. */ });
+    }
+  }
+  return { receive, repeat };
+}
+
 export async function watchRoom(signal, code, iceServers, onChannel, status) {
   const keys = await roomKeys(code);
   if (signal.aborted) return;
@@ -104,50 +155,59 @@ export async function watchRoom(signal, code, iceServers, onChannel, status) {
     }
     requests.clear();
   }, { once: true });
-  subscribe(signal, keys, 'offers', async ({ id, sdp }, publish) => {
+  subscribe(signal, keys, 'offers', async (packet, publish) => {
+    const { id, sdp, trickle } = packet;
     // Одно предложение может прийти через оба брокера. Создаём только один ответ.
     const known = requests.get(id);
     if (known) {
-      if (known.response) publish(id, known.response);
+      const updates = await known.pending;
+      updates?.receive(packet);
+      updates?.repeat();
       return;
     }
     if (requests.size >= 64) return;
     const request = {};
     requests.set(id, request);
     setTimeout(() => requests.delete(id), 26000);
-    const connection = await makeAnswer(sdp, link => {
+    request.pending = makeAnswer(sdp, link => {
       request.open = true;
       if (signal.aborted) link.close();
       else onChannel(link);
-    }, 22000, iceServers);
-    if (signal.aborted) return connection.close();
-    if (!request.open) request.connection = connection;
-    request.response = await keys.seal({ id, sdp: connection.sdp });
-    if (!signal.aborted) publish(id, request.response);
+    }, 22000, iceServers, { trickle: trickle === true }).then(connection => {
+      if (signal.aborted) return connection.close();
+      request.connection = connection;
+      return exchange(signal, keys, id, connection.peerConnection, bytes => publish(id, bytes));
+    });
+    const updates = await request.pending;
+    updates?.receive(packet);
   }, status);
 }
 
 export async function dialRoom(signal, code, iceServers, onChannel, watch) {
   const id = hex(crypto.getRandomValues(new Uint8Array(16)));
   let connected = false;
-  const offer = await makeOffer(link => {
+  const offerReady = makeOffer(link => {
     connected = true;
     if (signal.aborted) link.close();
     else onChannel(link);
-  }, 22000, iceServers);
+  }, 22000, iceServers, { trickle: true });
+  const [offer, keys] = await Promise.all([offerReady, roomKeys(code)]);
   if (signal.aborted) return offer.close();
   watch(offer.peerConnection);
   signal.addEventListener('abort', () => { if (!connected) offer.close(); }, { once: true });
-  const keys = await roomKeys(code);
-  const bytes = await keys.seal({ id, sdp: offer.sdp });
-  if (signal.aborted) return;
-  let answered = false;
-  const announce = () => { if (!answered) publish('offers', bytes); };
+
+  // При смене брокера или повторе сообщения устанавливаем SDP лишь один раз.
+  let accepting, updates;
   const publish = subscribe(signal, keys, id, async packet => {
-    if (packet.id !== id || answered) return;
-    answered = true;
-    await offer.accept(packet.sdp);
-  }, online => { if (online) announce(); });
-  const timer = setInterval(announce, 3000);
+    if (packet.id !== id) return;
+    accepting ??= offer.accept(packet.sdp).catch(error => {
+      accepting = null;
+      throw error;
+    });
+    await accepting;
+    updates.receive(packet);
+  }, online => { if (online) updates?.repeat(); });
+  updates = exchange(signal, keys, id, offer.peerConnection, bytes => publish('offers', bytes));
+  const timer = setInterval(updates.repeat, 3000);
   signal.addEventListener('abort', () => clearInterval(timer), { once: true });
 }
